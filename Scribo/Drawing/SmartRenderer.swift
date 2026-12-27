@@ -11,6 +11,8 @@ enum SmartRenderer {
         case .code(let c): return codeLayout(c).size
         case .formula(let f): return (formula(f, zoom: 1)?.size ?? text(f.latex, .systemFont(ofSize: 16), f.color).size()).padded(6)
         case .timeline(let o): return timeline(o, in: nil)
+        case .table(let t): return table(t, in: nil)
+        case .link(let l): let s = measure(link(l), width: 260); return CGSize(width: ceil(s.width) + 20, height: ceil(s.height) + 10)
         case .map(let o): return mapLayout(o)?.size.padded(4) ?? CGSize(width: 120, height: 40)
         }
     }
@@ -27,6 +29,11 @@ enum SmartRenderer {
             else { text(f.latex, .systemFont(ofSize: 16), RGBA(hex: 0xC2362F)).draw(at: CGPoint(x: 6, y: 6)) }
         case .timeline(let o): _ = timeline(o, in: ctx)
         case .map(let o): map(o, ctx)
+        case .table(let t): _ = table(t, in: ctx)
+        case .link(let l):
+            let box = CGRect(origin: .zero, size: s.natural)
+            ctx.addPath(CGPath(roundedRect: box, cornerWidth: 8, cornerHeight: 8, transform: nil)); ctx.setFillColor(blue.with(alpha: 0.1).uiColor.cgColor); ctx.fillPath()
+            link(l).draw(with: box.insetBy(dx: 10, dy: 5), options: [.usesLineFragmentOrigin], context: nil)
         }
     }
 
@@ -69,29 +76,9 @@ enum SmartRenderer {
         ctx.setFillColor(UIColor.white.cgColor)
         ctx.addPath(CGPath(roundedRect: r, cornerWidth: 8, cornerHeight: 8, transform: nil)); ctx.fillPath()
         guard g.xMax > g.xMin, g.yMax > g.yMin else { return }
-        let kx = r.width / CGFloat(g.xMax - g.xMin), ky = r.height / CGFloat(g.yMax - g.yMin)
-        func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: r.minX + CGFloat(x - g.xMin) * kx, y: r.maxY - CGFloat(y - g.yMin) * ky) }
         ctx.saveGState()
         ctx.addPath(CGPath(roundedRect: r, cornerWidth: 8, cornerHeight: 8, transform: nil)); ctx.clip()
-        let xs = Plot.ticks(g.xMin...g.xMax), ys = Plot.ticks(g.yMin...g.yMax, target: 6)
-        ctx.setLineWidth(0.5)
-        ctx.setStrokeColor(UIColor(white: 0.88, alpha: 1).cgColor)
-        for x in xs { ctx.strokeLineSegments(between: [at(x, g.yMin), at(x, g.yMax)]) }
-        for y in ys { ctx.strokeLineSegments(between: [at(g.xMin, y), at(g.xMax, y)]) }
-        // Los ejes se quedan en el borde cuando el cero no está a la vista.
-        let ax = min(max(0, g.xMin), g.xMax), ay = min(max(0, g.yMin), g.yMax)
-        ctx.setLineWidth(1)
-        ctx.setStrokeColor(UIColor(white: 0.35, alpha: 1).cgColor)
-        ctx.strokeLineSegments(between: [at(g.xMin, ay), at(g.xMax, ay), at(ax, g.yMin), at(ax, g.yMax)])
-        let font = UIFont.systemFont(ofSize: 9), grey = RGBA(r: 0.35, g: 0.35, b: 0.35)
-        for x in xs where abs(x) > 1e-12 {
-            let t = text(tick(x), font, grey), s = t.size(), p = at(x, ay)
-            if p.x > r.minX + s.width / 2, p.x < r.maxX - s.width / 2 { t.draw(at: CGPoint(x: p.x - s.width / 2, y: min(p.y + 2, r.maxY - s.height - 1))) }
-        }
-        for y in ys where abs(y) > 1e-12 {
-            let t = text(tick(y), font, grey), s = t.size(), p = at(ax, y)
-            if p.y > r.minY + s.height / 2, p.y < r.maxY - s.height / 2 { t.draw(at: CGPoint(x: max(p.x - s.width - 3, r.minX + 2), y: p.y - s.height / 2)) }
-        }
+        let at = axes(x: g.xMin...g.xMax, y: g.yMin...g.yMax, r, ctx)
         ctx.setLineWidth(2); ctx.setLineJoin(.round); ctx.setLineCap(.round)
         for (e, c) in es {
             ctx.setStrokeColor(c.uiColor.cgColor)
@@ -115,7 +102,115 @@ enum SmartRenderer {
         ctx.addPath(CGPath(roundedRect: r, cornerWidth: 8, cornerHeight: 8, transform: nil)); ctx.strokePath()
     }
 
+    /// Cuadrícula, ejes y números. Devuelve la conversión de valores a puntos del dibujo.
+    private static func axes(x: ClosedRange<Double>, y: ClosedRange<Double>, _ r: CGRect, _ ctx: CGContext) -> (Double, Double) -> CGPoint {
+        let kx = r.width / CGFloat(x.upperBound - x.lowerBound), ky = r.height / CGFloat(y.upperBound - y.lowerBound)
+        let at = { (a: Double, b: Double) in CGPoint(x: r.minX + CGFloat(a - x.lowerBound) * kx, y: r.maxY - CGFloat(b - y.lowerBound) * ky) }
+        let xs = Plot.ticks(x), ys = Plot.ticks(y, target: 6)
+        ctx.setLineWidth(0.5)
+        ctx.setStrokeColor(UIColor(white: 0.88, alpha: 1).cgColor)
+        for v in xs { ctx.strokeLineSegments(between: [at(v, y.lowerBound), at(v, y.upperBound)]) }
+        for v in ys { ctx.strokeLineSegments(between: [at(x.lowerBound, v), at(x.upperBound, v)]) }
+        // Los ejes se quedan en el borde cuando el cero no está a la vista.
+        let ax = min(max(0, x.lowerBound), x.upperBound), ay = min(max(0, y.lowerBound), y.upperBound)
+        ctx.setLineWidth(1)
+        ctx.setStrokeColor(UIColor(white: 0.35, alpha: 1).cgColor)
+        ctx.strokeLineSegments(between: [at(x.lowerBound, ay), at(x.upperBound, ay), at(ax, y.lowerBound), at(ax, y.upperBound)])
+        let font = UIFont.systemFont(ofSize: 9), grey = RGBA(r: 0.35, g: 0.35, b: 0.35)
+        for v in xs where abs(v) > 1e-12 {
+            let t = text(tick(v), font, grey), s = t.size(), p = at(v, ay)
+            if p.x > r.minX + s.width / 2, p.x < r.maxX - s.width / 2 { t.draw(at: CGPoint(x: p.x - s.width / 2, y: min(p.y + 2, r.maxY - s.height - 1))) }
+        }
+        for v in ys where abs(v) > 1e-12 {
+            let t = text(tick(v), font, grey), s = t.size(), p = at(ax, v)
+            if p.y > r.minY + s.height / 2, p.y < r.maxY - s.height / 2 { t.draw(at: CGPoint(x: max(p.x - s.width - 3, r.minX + 2), y: p.y - s.height / 2)) }
+        }
+        return at
+    }
+
     private static func tick(_ v: Double) -> String { Expression.format((v * 1e9).rounded() / 1e9) }
+
+    // MARK: Tabla de datos
+
+    private static let blue = RGBA(hex: 0x1F4FA8)
+    private static func link(_ l: LinkContent) -> NSAttributedString {
+        let t = NSMutableAttributedString(attributedString: text("↗ ", .systemFont(ofSize: 14, weight: .bold), blue))
+        t.append(NSAttributedString(string: l.title, attributes: [.font: UIFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: blue.uiColor, .underlineStyle: NSUnderlineStyle.single.rawValue]))
+        return t
+    }
+
+    private static let plotSize = CGSize(width: 340, height: 230)
+
+    /// Mide y, si hay contexto, también dibuja: tabla arriba y gráfica debajo.
+    private static func table(_ t: TableContent, in ctx: CGContext?) -> CGSize {
+        let rows = t.rows, series = t.plot ? t.series : []
+        guard let columns = rows.first?.count, columns > 0 else { return CGSize(width: 120, height: 40) }
+        let cells = rows.enumerated().map { i, r in r.map { text($0, .systemFont(ofSize: 12, weight: i == 0 ? .semibold : .regular), .ink) } }
+        let widths = (0..<columns).map { c in max(36, ceil(cells.map { measure($0[c], width: 150).width }.max() ?? 0) + 16) }
+        let heights = cells.map { r in max(20, ceil(r.map { measure($0, width: 150).height }.max() ?? 0) + 8) }
+        let title = t.title.isEmpty ? nil : text(t.title, .systemFont(ofSize: 15, weight: .bold), .ink)
+        let inner = max(widths.reduce(0, +), series.isEmpty ? 0 : plotSize.width), top: CGFloat = title.map { ceil(measure($0, width: inner).height) + 8 } ?? 0
+        let size = CGSize(width: inner + 2, height: top + heights.reduce(0, +) + 2 + (series.isEmpty ? 0 : plotSize.height + 14))
+        guard let ctx else { return size }
+        title?.draw(with: CGRect(x: 1, y: 1, width: inner, height: top), options: [.usesLineFragmentOrigin], context: nil)
+        var y = top + 1
+        for (i, r) in cells.enumerated() {
+            var x: CGFloat = 1
+            for (c, cell) in r.enumerated() {
+                let box = CGRect(x: x, y: y, width: widths[c], height: heights[i])
+                ctx.setFillColor(i == 0 ? t.color.with(alpha: 0.15).uiColor.cgColor : UIColor.white.cgColor); ctx.fill(box)
+                ctx.setStrokeColor(UIColor(white: 0.65, alpha: 1).cgColor); ctx.setLineWidth(0.7); ctx.stroke(box)
+                cell.draw(with: box.insetBy(dx: 8, dy: 4), options: [.usesLineFragmentOrigin], context: nil)
+                x += widths[c]
+            }
+            y += heights[i]
+        }
+        if !series.isEmpty { plot(t, series, rows[0], CGRect(origin: CGPoint(x: 1, y: y + 14), size: plotSize), ctx) }
+        return size
+    }
+
+    private static func plot(_ t: TableContent, _ series: [TableContent.Series], _ header: [String], _ r: CGRect, _ ctx: CGContext) {
+        let points = series.flatMap(\.points)
+        func range(_ v: [CGFloat]) -> ClosedRange<Double> {
+            let a = Double(v.min() ?? 0), b = Double(v.max() ?? 1), m = b > a ? (b - a) * 0.12 : max(1, abs(a) * 0.1)
+            return (a - m)...(b + m)
+        }
+        let xs = range(points.map(\.x)), ys = range(points.map(\.y)), colors = [t.color] + GraphContent.palette.filter { $0 != t.color }
+        ctx.saveGState()
+        ctx.setFillColor(UIColor.white.cgColor); ctx.fill(r)
+        ctx.clip(to: r)
+        let at = axes(x: xs, y: ys, r, ctx)
+        var top = r.minY + 4
+        for (i, s) in series.enumerated() {
+            let c = colors[i % colors.count]
+            ctx.setFillColor(c.uiColor.cgColor)
+            for p in s.points { let q = at(Double(p.x), Double(p.y)); ctx.fillEllipse(in: CGRect(x: q.x - 3, y: q.y - 3, width: 6, height: 6)) }
+            var name = s.name
+            if t.fit, let l = TableContent.regression(s.points) {
+                ctx.setStrokeColor(c.with(alpha: 0.7).uiColor.cgColor); ctx.setLineWidth(1.4)
+                ctx.strokeLineSegments(between: [at(xs.lowerBound, l.slope * xs.lowerBound + l.intercept), at(xs.upperBound, l.slope * xs.upperBound + l.intercept)])
+                // La pendiente lleva las unidades de los dos ejes.
+                let unit = [TableContent.unit(s.name), TableContent.unit(header[0])].compactMap { $0 }
+                name += ": y = \(short(l.slope))x \(l.intercept < 0 ? "−" : "+") \(short(abs(l.intercept)))   R² = \(short(l.r2))" + (unit.count == 2 ? "   pendiente en \(unit[0])/\(unit[1])" : "")
+            }
+            let label = text(name, .systemFont(ofSize: 9.5, weight: .semibold), c), size = label.size()
+            ctx.setFillColor(UIColor(white: 1, alpha: 0.85).cgColor); ctx.fill(CGRect(x: r.minX + 5, y: top, width: size.width + 4, height: size.height))
+            label.draw(at: CGPoint(x: r.minX + 7, y: top))
+            top += size.height + 2
+        }
+        let xName = text(header[0], .systemFont(ofSize: 9.5, weight: .semibold), .ink), xs2 = xName.size()
+        ctx.setFillColor(UIColor(white: 1, alpha: 0.85).cgColor); ctx.fill(CGRect(x: r.maxX - xs2.width - 8, y: r.maxY - xs2.height - 16, width: xs2.width + 4, height: xs2.height))
+        xName.draw(at: CGPoint(x: r.maxX - xs2.width - 6, y: r.maxY - xs2.height - 16))
+        ctx.restoreGState()
+        ctx.setLineWidth(0.7); ctx.setStrokeColor(UIColor(white: 0.65, alpha: 1).cgColor); ctx.stroke(r)
+    }
+
+    /// Cuatro cifras significativas.
+    private static func short(_ v: Double) -> String {
+        guard v != 0, v.isFinite else { return "0" }
+        let k = pow(10, 3 - floor(log10(abs(v))))
+        return Expression.format((v * k).rounded() / k)
+    }
 
     // MARK: Código
 

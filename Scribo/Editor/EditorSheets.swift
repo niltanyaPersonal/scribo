@@ -193,7 +193,8 @@ struct ChangeTemplate: View {
 
 struct DocumentSearch: View {
     let session: DocumentSession
-    let go: (UUID) -> Void
+    /// Página y palabras que resaltar en ella.
+    let go: (UUID, [String]) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var index = TextIndex()
@@ -202,7 +203,7 @@ struct DocumentSearch: View {
         let hits = index.search(query, order: session.document.pages.map(\.id))
         NavigationStack {
             List(hits) { h in
-                Button { go(h.page) } label: {
+                Button { go(h.page, query.split(whereSeparator: \.isWhitespace).map(String.init)) } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Página \((session.document.pages.firstIndex { $0.id == h.page } ?? 0) + 1)").font(.caption).foregroundStyle(.secondary)
                         Text(h.snippet).foregroundStyle(.primary)

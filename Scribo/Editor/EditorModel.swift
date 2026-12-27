@@ -20,12 +20,14 @@ final class EditorModel: ObservableObject {
     /// Texto en edición; `nil` si no se está escribiendo ningún cuadro.
     @Published var editingText: TextContent?
     @Published var notice: String?
+    /// Aviso breve que se quita solo.
+    @Published var hint: String?
     private var previousTool = EditorTool.eraser
 
     struct SelectionInfo: Equatable {
         var count = 0
         var hasInk = false, hasElements = false
-        var locked = false, group = false, image = false, text = false, smart = false
+        var locked = false, group = false, image = false, text = false, smart = false, link = false
     }
 
     init(session: DocumentSession) {

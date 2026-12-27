@@ -14,6 +14,9 @@ struct LibraryView: View {
     @State private var naming: Naming?
     @State private var name = ""
     @State private var confirmEmpty = false
+    @State private var tool: StudyTool?
+    @ObservedObject private var study = StudyModel.shared
+    @ObservedObject private var backup = PCBackup.shared
 
     private enum Sheet: Identifiable {
         case new, settings, details(UUID), share(URL)
@@ -52,6 +55,7 @@ struct LibraryView: View {
                 }
             }
         }
+        .fullScreenCover(item: $tool) { $0.view }
         .searchable(text: $query, placement: .sidebar, prompt: "Buscar en títulos y apuntes")
         .task(id: query) {
             // Espera a que se deje de teclear.
@@ -123,6 +127,17 @@ struct LibraryView: View {
             Label("Recientes", systemImage: "clock").tag(LibraryModel.Section.recents)
             Label("Favoritos", systemImage: "star").tag(LibraryModel.Section.favorites)
             Label("Papelera", systemImage: "trash").tag(LibraryModel.Section.trash)
+            Section("Estudiar") {
+                ForEach(StudyTool.allCases) { t in
+                    Button { tool = t } label: {
+                        HStack {
+                            Label(t.name, systemImage: t.symbol)
+                            Spacer()
+                            if t == .review, case let n = study.due().count, n > 0 { Text("\(n)").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 3).background(.orange, in: Capsule()).foregroundStyle(.white) }
+                        }
+                    }
+                }
+            }
             if !library.folders.isEmpty {
                 Section("Carpetas") {
                     OutlineGroup(FolderNode.tree(library.folders), children: \.children) { node in
@@ -146,6 +161,9 @@ struct LibraryView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 4) {
                 if indexer.remaining > 0 { Label("Leyendo \(indexer.remaining) páginas escaneadas", systemImage: "text.viewfinder") }
+                if backup.running { Label("Copiando en el PC…", systemImage: "desktopcomputer") }
+                else if backup.overdue { Label("Hace días que no hay copia en el PC", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+                if let e = Reminders.expiration, case let d = Agenda.days(from: Date(), to: e), d <= 2 { Label(d <= 0 ? "Scribo caduca hoy: reinstálala" : "Scribo caduca en \(d == 1 ? "1 día" : "\(d) días")", systemImage: "clock.badge.exclamationmark").foregroundStyle(.orange) }
                 if sync.enabled, let s = sync.status { Label(s, systemImage: "icloud") }
             }
             .font(.caption).foregroundStyle(.secondary).padding(.horizontal).padding(.bottom, 8)
@@ -299,8 +317,7 @@ struct LibraryView: View {
                     if f.hits.isEmpty { Button("Abrir cuaderno") { open(f.document.id) } }
                     ForEach(f.hits.prefix(20)) { h in
                         Button {
-                            library.updateLocal { $0.lastPage[f.document.id.uuidString] = h.page }
-                            open(f.document.id)
+                            library.jump(to: PageRef(doc: f.document.id, page: h.page), words: query.split(whereSeparator: \.isWhitespace).map(String.init))
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Página \((f.document.pages.firstIndex { $0.id == h.page } ?? 0) + 1)").font(.caption).foregroundStyle(.secondary)

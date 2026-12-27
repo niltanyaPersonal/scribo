@@ -1,5 +1,7 @@
 """Pruebas del servidor que no necesitan la IA: python -m unittest prueba (dentro de Servidor/)."""
-import http.client, json, threading, unittest
+import hashlib, http.client, io, json, os, tempfile, threading, time, unittest, zipfile
+from pathlib import Path
+from unittest import mock
 from http.server import ThreadingHTTPServer
 import scribo_ia as s
 
@@ -14,14 +16,14 @@ class Pruebas(unittest.TestCase):
     @classmethod
     def tearDownClass(cls): cls.srv.shutdown(); cls.srv.server_close()
 
-    def pedir(self, metodo, ruta, cuerpo=None, codigo="abcd-efgh-jkmn"):
+    def pedir(self, metodo, ruta, cuerpo=None, codigo="abcd-efgh-jkmn", **extra):
         c = http.client.HTTPConnection(*self.srv.server_address, timeout=10)
-        c.request(metodo, ruta, cuerpo, {"Authorization": "Bearer " + codigo})
+        c.request(metodo, ruta, cuerpo, {"Authorization": "Bearer " + codigo, **extra})
         r = c.getresponse(); d = json.loads(r.read()); c.close()
         return r.status, d
 
     def test_exige_codigo(self):
-        for m, p in (("GET", "/salud"), ("POST", "/preguntar"), ("POST", "/transcribir")):
+        for m, p in (("GET", "/salud"), ("POST", "/preguntar"), ("POST", "/transcribir"), ("POST", "/encargar"), ("POST", "/copia"), ("GET", "/copias"), ("GET", "/copia/x"), ("POST", "/cancelar/x")):
             self.assertEqual(self.pedir(m, p, b"{}" if m == "POST" else None, "mal")[0], 401)
 
     def test_no_expone_ollama(self):
@@ -41,6 +43,86 @@ class Pruebas(unittest.TestCase):
 
     def test_todas_las_tareas_tienen_instrucciones_validas(self):
         for t in s.TAREAS.values(): t.format(idioma="español", destino="inglés")
+
+
+    # Copias
+
+    def zip(self, clase="library", cuadernos=1):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            z.writestr("scribo.json", json.dumps({"format": 1, "kind": clase}))
+            for i in range(cuadernos): z.writestr(f"library/docs/{i}/document.json", "{}" * 500)
+        return b.getvalue()
+
+    def subir(self, b, huella=None): return self.pedir("POST", "/copia", b, **{"X-Huella": huella or hashlib.sha256(b).hexdigest()})
+
+    def test_copia_completa_y_se_recupera_identica(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(s, "COPIAS", Path(t) / "c"):
+            b = self.zip()
+            codigo, d = self.subir(b)
+            self.assertEqual((codigo, d["cuadernos"]), (200, 1))
+            self.assertEqual([c["nombre"] for c in self.pedir("GET", "/copias")[1]["copias"]], [d["nombre"]])
+            c = http.client.HTTPConnection(*self.srv.server_address, timeout=10)
+            c.request("GET", "/copia/" + d["nombre"].replace(" ", "%20"), headers={"Authorization": "Bearer abcd-efgh-jkmn"})
+            self.assertEqual(c.getresponse().read(), b); c.close()
+
+    def test_copia_mala_no_se_guarda_ni_borra_las_buenas(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(s, "COPIAS", Path(t)):
+            viejas = [f"Scribo 2020-01-{d:02} 10.00.00.zip" for d in range(1, 29)]
+            for n in viejas: (Path(t) / n).write_bytes(b"x")
+            (Path(t) / "mis cosas.txt").write_text("no tocar")
+            b = self.zip()
+            roto = bytearray(b); roto[len(b) // 3] ^= 255
+            for datos, huella in ((b, "0" * 64), (b, "x"), (bytes(roto), None), (b"no es un zip", None), (self.zip("document"), None)):
+                self.assertIn(self.subir(datos, huella)[0], (400, 422))
+            self.assertEqual(self.subir(self.zip(cuadernos=0))[0], 200)
+            self.assertTrue(all((Path(t) / n).exists() for n in viejas), "Una copia vacía ha retirado copias buenas")
+            self.assertEqual(self.subir(b)[0], 200)
+            quedan = os.listdir(t)
+            self.assertIn("mis cosas.txt", quedan)
+            self.assertIn(viejas[-1], quedan)
+            self.assertNotIn(viejas[0], quedan)
+            self.assertFalse([n for n in quedan if n.endswith(".parcial")])
+
+    def test_que_copias_se_conservan(self):
+        n = [f"Scribo {a}-{m:02}-{d:02} {h}.00.00.zip" for a in (2025, 2026) for m in range(1, 13) for d in (1, 15, 28) for h in ("08", "20")]
+        quedan = sorted(set(n) - set(s.sobrantes(n)))
+        self.assertEqual(quedan[-3:], sorted(n)[-3:])
+        self.assertEqual({q[7:14] for q in quedan}, {f"2026-{m:02}" for m in range(1, 13)})
+        self.assertLessEqual(len(quedan), 3 + 14 + 12)
+        self.assertEqual(s.sobrantes(n[:3]), [])
+
+    def test_no_sirve_otros_archivos(self):
+        for r in ("/copia/..%2Fcodigo.txt", "/copia/codigo.txt", "/copia/Scribo%202020-01-01%2010.00.00.zip%2F..%2Fx"): self.assertEqual(self.pedir("GET", r)[0], 404)
+
+    # Encargos
+
+    def test_encargo_se_recoge_despues(self):
+        with mock.patch.object(s, "preguntar", lambda p, c: {"texto": "hola " + p["texto"]}):
+            id_ = self.pedir("POST", "/encargar", b'{"tarea":"explicar","texto":"x"}')[1]["trabajo"]
+            for _ in range(50):
+                d = self.pedir("GET", "/trabajo/" + id_)[1]
+                if d["estado"] != "en curso": break
+                time.sleep(0.05)
+            self.assertEqual(d["respuesta"], {"texto": "hola x"})
+            self.assertNotIn("cancelado", d)
+
+    def test_encargo_cancelado(self):
+        visto = threading.Event()
+        def lento(p, cancelado):
+            for _ in range(100):
+                if cancelado(): visto.set(); raise s.Fallo(499, "Cancelado.")
+                time.sleep(0.02)
+        with mock.patch.object(s, "preguntar", lento):
+            id_ = self.pedir("POST", "/encargar", b"{}")[1]["trabajo"]
+            self.pedir("POST", "/cancelar/" + id_, b"{}")
+            self.assertTrue(visto.wait(3))
+
+    def test_datos_del_modelo_se_comprueban(self):
+        t = '{"lista":[{"pregunta":"¿$x^2$?","respuesta":"a","pagina":2},{"pregunta":"","respuesta":"b","pagina":1},"nada",{"pregunta":"c"}]}'
+        self.assertEqual(s.ordenar("tarjetas", t), [{"pregunta": "¿x²?", "respuesta": "a", "pagina": 2}])
+        self.assertEqual(s.ordenar("calificar", '{"nota":14,"comentario":"bien"}')[0]["nota"], 10)
+        for m in ("", "[]", '{"lista":[]}', '{"lista":[{"preg'): self.assertRaises(s.Fallo, s.ordenar, "tarjetas", m)
 
 
 if __name__ == "__main__": unittest.main()

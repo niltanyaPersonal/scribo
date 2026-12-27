@@ -26,6 +26,7 @@ final class EditorViewController: UIViewController {
     private var pendingShape: (page: UUID, shape: RecognizedShape)?
     private var editor: (page: UUID, element: UUID, view: UITextView, before: PageElement?)?
     private var magnifier: MagnifierView?
+    private let linkTap = UITapGestureRecognizer()
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
     private var prefs: Preferences { PreferencesStore.shared.value }
@@ -69,6 +70,14 @@ final class EditorViewController: UIViewController {
             tap.delegate = self
             view.addGestureRecognizer(tap)
         }
+
+        // Con la pluma en la mano, el dedo sigue abriendo enlaces.
+        linkTap.addTarget(self, action: #selector(tapLink))
+        linkTap.cancelsTouchesInView = false
+        linkTap.delegate = self
+        view.addGestureRecognizer(linkTap)
+        // Arrastrar imágenes y texto desde otra app en pantalla dividida.
+        view.addInteraction(UIDropInteraction(delegate: self))
 
         session.onExternalChange = { [weak self] in self?.refresh($0) }
         session.onPagesChange = { [weak self] in self?.pagesChanged() }
@@ -323,12 +332,84 @@ final class EditorViewController: UIViewController {
 
     func fitWidth() { rebuild(zoom: 1, anchor: currentAnchor()) }
 
+    // MARK: Enlaces y palabras encontradas
+
+    /// Página y punto de página bajo un punto de la pantalla.
+    private func locate(_ p: CGPoint) -> (page: PageInfo, point: CGPoint)? {
+        for v in views.values {
+            let q = v.convert(p, from: view)
+            if v.bounds.contains(q) { return (v.info, q * (1 / v.scale)) }
+        }
+        return nil
+    }
+
+    @objc private func tapLink(_ g: UITapGestureRecognizer) {
+        // Si el dedo dibuja o selecciona, el enlace se abre desde la barra de selección.
+        guard model.readOnly || (model.tool.usesCanvas && !prefs.fingerDraws), editor == nil, let (page, p) = locate(g.location(in: view)) else { return }
+        for e in session.state(page.id).elements.reversed() where e.contains(p, tolerance: 6) {
+            if case .smart(let c) = e.kind, case .link(let l) = c.kind { follow(l); return }
+        }
+    }
+
+    func followSelectedLink() { if case .link(let l)? = selectedSmart?.content.kind { follow(l) } }
+
+    private func follow(_ l: LinkContent) {
+        haptic.impactOccurred()
+        if l.doc == nil || l.doc == session.document.id {
+            if let i = pages.firstIndex(where: { $0.id == l.page }) { go(to: i, animated: false) } else { model.hint = "La página enlazada ya no está en el cuaderno." }
+        } else if let d = l.doc { LibraryModel.shared.jump(to: PageRef(doc: d, page: l.page)) }
+    }
+
+    /// Va a la página y resalta las palabras buscadas.
+    func reveal(_ words: [String], on page: UUID) async {
+        guard let i = pages.firstIndex(where: { $0.id == page }) else { return }
+        go(to: i, animated: false)
+        guard !words.isEmpty, let info = info(of: page) else { return }
+        let found = await WordFinder.find(words, on: info, session.state(page), session.loader, languages: prefs.languages)
+        guard let k = pages.firstIndex(where: { $0.id == page }) else { return }
+        guard let top = found.map(\.minY).min() else { model.hint = "Está en esta página, pero no puedo señalar el sitio exacto."; return }
+        // En una página ampliada la palabra puede quedar fuera de la vista.
+        if !paged, frames.indices.contains(k) {
+            let y = frames[k].minY + top * scale
+            if y > scroll.contentOffset.y + view.bounds.height * 0.8 || y < scroll.contentOffset.y {
+                scroll.contentOffset = clamp(CGPoint(x: scroll.contentOffset.x, y: y - view.bounds.height * 0.3))
+                updateVisible()
+            }
+        }
+        views[page]?.highlight(found)
+    }
+
+    /// Índice con enlaces, en páginas nuevas al principio del cuaderno.
+    func insertIndex(_ entries: [(page: UUID, title: String)]) {
+        guard let size = pages.first?.size, !entries.isEmpty else { return }
+        endText()
+        let step: CGFloat = 34, top: CGFloat = 92, perPage = max(1, Int((size.height - top - 40) / step))
+        let chunks = stride(from: 0, to: entries.count, by: perPage).map { Array(entries[$0..<min($0 + perPage, entries.count)]) }
+        var new: [PageInfo] = []
+        for (n, chunk) in chunks.enumerated() {
+            let info = PageInfo(size: size, template: PageTemplate(kind: .blank))
+            let title = TextContent(text: n == 0 ? "Índice" : "Índice (\(n + 1))", size: 24, bold: true)
+            var elements = [PageElement(center: CGPoint(x: size.width / 2, y: 52), size: CGSize(width: size.width - 96, height: TextStyle.height(title, width: size.width - 96)), kind: .text(title))]
+            for (i, e) in chunk.enumerated() {
+                let c = SmartRenderer.make(.link(LinkContent(page: e.page, title: e.title)))
+                let k = min(1, (step - 6) / c.natural.height, (size.width - 96) / c.natural.width), s = c.natural * k
+                elements.append(PageElement(center: CGPoint(x: 48 + s.width / 2, y: top + step * (CGFloat(i) + 0.5)), size: s, kind: .smart(c)))
+            }
+            session.update(info.id, to: PageState(elements: elements), undoable: false)
+            new.append(info)
+        }
+        session.mutate { $0.insertPages(new, at: 0) }
+        DispatchQueue.main.async { self.go(to: 0) }
+    }
+
     // MARK: Herramientas
 
     func toolChanged() {
         endText()
         if model.tool != .lasso || model.readOnly { setSelection(nil) }
         for v in views.values { applyTool(to: v) }
+        // En solo lectura también sirve el lápiz; al escribir, solo el dedo.
+        linkTap.allowedTouchTypes = ([.direct, .indirectPointer] + (model.readOnly ? [.pencil] : [])).map { (t: UITouch.TouchType) in NSNumber(value: t.rawValue) }
         // Si se dibuja con el dedo, desplazarse requiere dos.
         scroll.panGestureRecognizer.minimumNumberOfTouches = prefs.fingerDraws && !model.readOnly ? 2 : 1
         magnifier?.apply(tool: pkTool, policy: policy, enabled: !model.readOnly && model.tool.usesCanvas)
@@ -458,7 +539,9 @@ final class EditorViewController: UIViewController {
             case .group: info.group = true
             case .image: info.image = true
             case .text: info.text = true
-            case .smart: info.smart = true
+            case .smart(let c):
+                info.smart = true
+                if case .link = c.kind { info.link = true }
             case .shape: break
             }
         }
@@ -956,6 +1039,32 @@ extension EditorViewController: UIScrollViewDelegate {
 
 extension EditorViewController: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
+
+// MARK: - Arrastrar desde otras apps
+
+extension EditorViewController: UIDropInteractionDelegate {
+    func dropInteraction(_ i: UIDropInteraction, canHandle s: UIDropSession) -> Bool {
+        !model.readOnly && s.localDragSession == nil && (s.canLoadObjects(ofClass: UIImage.self) || s.canLoadObjects(ofClass: NSString.self))
+    }
+
+    func dropInteraction(_ i: UIDropInteraction, sessionDidUpdate s: UIDropSession) -> UIDropProposal {
+        UIDropProposal(operation: locate(s.location(in: view)) == nil ? .cancel : .copy)
+    }
+
+    func dropInteraction(_ i: UIDropInteraction, performDrop s: UIDropSession) {
+        guard let (page, _) = locate(s.location(in: view)), let k = pages.firstIndex(where: { $0.id == page.id }) else { return }
+        model.pageIndex = k
+        // Una imagen de una web trae también su dirección como texto: gana la imagen.
+        if s.canLoadObjects(ofClass: UIImage.self) {
+            _ = s.loadObjects(ofClass: UIImage.self) { [weak self] items in for case let image as UIImage in items { self?.insertImage(image) } }
+        } else {
+            _ = s.loadObjects(ofClass: NSString.self) { [weak self] items in
+                let text = items.compactMap { $0 as? String }.joined(separator: "\n")
+                if !text.isEmpty { self?.insertText(text, on: page.id) }
+            }
+        }
+    }
 }
 
 // MARK: - Apple Pencil

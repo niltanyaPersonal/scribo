@@ -1,0 +1,30 @@
+"""Imita a Ollama con respuestas fijas, para probar la app y el servidor sin descargar ningún modelo."""
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+EXAMEN = {"lista": [{"enunciado": f"Pregunta {i}: deriva x^{i}", "solucion": f"{i}x", "tema": f"Tema {i}", "puntos": 1, "pagina": i} for i in (1, 2)]}
+TARJETAS = {"lista": [{"pregunta": "¿Qué es una derivada parcial?", "respuesta": "Derivar respecto a una variable", "pagina": 2}]}
+
+
+class Falsa(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def responder(self, *trozos):
+        self.send_response(200); self.end_headers()
+        for t in trozos: self.wfile.write(json.dumps(t).encode() + b"\n")
+
+    def do_GET(self): self.responder({"models": [{"name": "qwen3.5:9b"}]})
+
+    def do_POST(self):
+        p = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        campos = p.get("format", {}).get("properties", {})
+        dentro = campos.get("lista", {}).get("items", {}).get("properties", {})
+        if "nota" in campos: t = json.dumps({"nota": 7, "comentario": "Bien planteado." if p["messages"][1].get("images") else "Sin foto"})
+        elif "enunciado" in dentro: t = json.dumps(EXAMEN)
+        elif "pregunta" in dentro: t = json.dumps(TARJETAS)
+        else: t = "Está en la página de las parciales [1]."
+        m = len(t) // 2
+        self.responder({"message": {"content": t[:m]}}, {"message": {"content": t[m:]}, "done": True, "done_reason": "stop"})
+
+
+if __name__ == "__main__": ThreadingHTTPServer(("127.0.0.1", 11434), Falsa).serve_forever()

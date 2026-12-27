@@ -20,6 +20,8 @@ struct SmartEditor: View {
             if blank(f.latex) { return "Escribe la fórmula." }
             return SmartRenderer.isValid(latex: f.latex) ? nil : "Hay algo en la fórmula que no se puede dibujar. Revisa llaves y nombres."
         case .timeline(let o): return o.events.isEmpty ? "Escribe al menos un hecho." : nil
+        case .table(let t): return t.rows.count < 2 ? "Escribe una fila de nombres y al menos una de datos." : nil
+        case .link(let l): return blank(l.title) ? "Escribe el texto del enlace." : nil
         case .map(let o): return o.tree == nil ? "Escribe al menos una idea." : nil
         }
     }
@@ -61,6 +63,8 @@ struct SmartEditor: View {
         case .formula: return "Fórmula"
         case .timeline: return "Línea de tiempo"
         case .map: return "Mapa conceptual"
+        case .table: return "Tabla de datos"
+        case .link: return "Enlace"
         }
     }
 
@@ -69,6 +73,8 @@ struct SmartEditor: View {
         case .graph(let g): graph(Binding(get: { g }, set: { kind = .graph($0) }))
         case .code(let c): code(Binding(get: { c }, set: { kind = .code($0) }))
         case .formula(let f): formula(Binding(get: { f }, set: { kind = .formula($0) }))
+        case .table(let t): TableFields(table: Binding(get: { t }, set: { kind = .table($0) }))
+        case .link(let l): Section("Texto") { TextField("Título", text: Binding(get: { l.title }, set: { v in var n = l; n.title = v; kind = .link(n) })) }
         case .timeline(let o):
             outline(Binding(get: { o }, set: { kind = .timeline($0) }), help: "Un hecho por línea, con la fecha delante:\n1931: Se proclama la República\n1936: Empieza la guerra")
         case .map(let o):
@@ -153,6 +159,51 @@ extension View {
     func plainTyping() -> some View { autocorrectionDisabled().textInputAutocapitalization(.never).keyboardType(.asciiCapable) }
 }
 
+private struct TableFields: View {
+    @Binding var table: TableContent
+
+    /// Al escribir se guarda siempre con «;» para no perder filas o columnas vacías.
+    private func write(_ rows: [[String]]) { table.text = rows.map { $0.map { $0.replacingOccurrences(of: ";", with: ",") }.joined(separator: ";") }.joined(separator: "\n") }
+
+    var body: some View {
+        let rows = table.rows
+        Section {
+            TextField("Título (opcional)", text: $table.title)
+            ScrollView(.horizontal) {
+                Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                    ForEach(rows.indices, id: \.self) { r in
+                        GridRow {
+                            ForEach(rows[r].indices, id: \.self) { c in
+                                TextField(r == 0 ? "Nombre (unidad)" : "", text: Binding(get: { rows.indices.contains(r) && rows[r].indices.contains(c) ? rows[r][c] : "" }, set: { v in
+                                    var n = table.rows
+                                    guard n.indices.contains(r), n[r].indices.contains(c) else { return }
+                                    n[r][c] = v
+                                    write(n)
+                                }))
+                                .textFieldStyle(.roundedBorder).frame(width: 130).fontWeight(r == 0 ? .semibold : .regular).keyboardType(r == 0 ? .default : .numbersAndPunctuation)
+                            }
+                        }
+                    }
+                }
+            }
+            HStack {
+                Button("Fila", systemImage: "plus") { write(rows + [Array(repeating: "", count: max(2, rows.first?.count ?? 2))]) }.disabled(rows.count >= 60)
+                Button("Columna", systemImage: "plus") { write(rows.map { $0 + [""] }) }.disabled((rows.first?.count ?? 0) >= 8)
+                Spacer()
+                Button("Quitar fila") { write(rows.dropLast()) }.disabled(rows.count < 3)
+                Button("Quitar columna") { write(rows.map { $0.dropLast() }) }.disabled((rows.first?.count ?? 0) < 2)
+            }
+            .buttonStyle(.borderless).font(.footnote)
+            Button("Pegar de una hoja de cálculo", systemImage: "doc.on.clipboard") { if let s = UIPasteboard.general.string { var t = table; t.text = s; if !t.rows.isEmpty { write(t.rows) } } }
+        } header: { Text("Datos") } footer: { Text("Pon la unidad entre paréntesis: «Tiempo (s)». La primera columna es el eje horizontal.") }
+        Section {
+            Toggle("Dibujar la gráfica", isOn: $table.plot)
+            Toggle("Recta que mejor se ajusta", isOn: $table.fit).disabled(!table.plot)
+            ColorRow(color: $table.color)
+        }
+    }
+}
+
 // MARK: - Calculadora
 
 struct CalculatorView: View {
@@ -162,6 +213,7 @@ struct CalculatorView: View {
     @State private var text = ""
     @State private var history: [(String, String)] = []
     @AppStorage("calculator.degrees") private var degrees = true
+    @State private var units = false
     private static let keys = [["sen(", "cos(", "tan(", "^", "√("], ["ln(", "log(", "π", "e", "!"], ["7", "8", "9", "÷", "("], ["4", "5", "6", "×", ")"], ["1", "2", "3", "-", "x"], ["0", ",", "⌫", "+", "="]]
 
     private var parsed: Result<Expression, Error> { Result { try Expression(text) } }
@@ -173,6 +225,8 @@ struct CalculatorView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 14) {
+                Picker("Modo", selection: $units) { Text("Calcular").tag(false); Text("Unidades").tag(true) }.pickerStyle(.segmented)
+                if units { UnitConverter { insert($0); dismiss() } } else {
                 Picker("Ángulos", selection: $degrees) { Text("Grados").tag(true); Text("Radianes").tag(false) }.pickerStyle(.segmented)
                 ScrollView {
                     ForEach(history.indices.reversed(), id: \.self) { i in
@@ -193,14 +247,15 @@ struct CalculatorView: View {
                     }
                 }
                 Spacer(minLength: 0)
+                }
             }
             .padding(20)
             .navigationTitle("Calculadora").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } }
                 ToolbarItemGroup(placement: .primaryAction) {
-                    if case .success(let e) = parsed, e.usesX { Button("Gráfica", systemImage: "chart.xyaxis.line") { graph(text) } }
-                    Button("Insertar en la página") { if let r = result { insert("\(text) = \(r)"); dismiss() } }.disabled(result == nil)
+                    if !units, case .success(let e) = parsed, e.usesX { Button("Gráfica", systemImage: "chart.xyaxis.line") { graph(text) } }
+                    if !units { Button("Insertar en la página") { if let r = result { insert("\(text) = \(r)"); dismiss() } }.disabled(result == nil) }
                 }
             }
         }

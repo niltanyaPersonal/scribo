@@ -59,11 +59,14 @@ struct EditorView: View {
     @State private var choosingPhoto = false
     @State private var choosingFile = false
     @ObservedObject private var recorder = Recorder.shared
+    @ObservedObject private var work = AssistantJobs.shared
+    @ObservedObject private var study = StudyModel.shared
 
     private enum Sheet: Identifiable {
         case pages, search, text, stickers, settings, addPage, template
         case crop(UUID), share(URL)
-        case smart(UUID?, SmartContent.Kind), assistant(AssistantInput), calculator, recordings
+        case smart(UUID?, SmartContent.Kind), assistant(AssistantInput, UUID?), calculator, recordings
+        case cover, cards, index, link, elements
         var id: String {
             switch self {
             case .pages: return "pages"
@@ -76,7 +79,12 @@ struct EditorView: View {
             case .crop(let e): return e.uuidString
             case .share(let u): return u.path
             case .smart(let e, _): return "smart" + (e?.uuidString ?? "")
-            case .assistant(let i): return i.id.uuidString
+            case .assistant(let i, _): return i.id.uuidString
+            case .cover: return "cover"
+            case .cards: return "cards"
+            case .index: return "index"
+            case .link: return "link"
+            case .elements: return "elements"
             case .calculator: return "calculator"
             case .recordings: return "recordings"
             }
@@ -92,6 +100,16 @@ struct EditorView: View {
                 if !model.readOnly, !model.chromeHidden { ToolStrip(model: model, insert: insertMenu).padding(10) }
             }
             .overlay(alignment: .bottom) { contextBar.padding(.bottom, model.magnifier ? 320 : prefs.value.toolbar == .bottom ? 78 : 14) }
+            .overlay(alignment: .top) {
+                VStack(spacing: 8) {
+                    if let e = study.data.exams.first(where: { $0.isRunning && $0.notebook == session.document.id }) { ExamClock(exam: e) { finish(e) } }
+                    if let h = model.hint {
+                        Text(h).font(.footnote).padding(.horizontal, 14).padding(.vertical, 8).background(.regularMaterial, in: Capsule())
+                            .task(id: h) { try? await Task.sleep(nanoseconds: 3_500_000_000); if !Task.isCancelled { model.hint = nil } }
+                    }
+                }
+                .padding(.top, prefs.value.toolbar == .top && !model.chromeHidden && !model.readOnly ? 74 : 14)
+            }
             .overlay(alignment: prefs.value.leftHanded ? .bottomLeading : .bottomTrailing) { pageBadge }
             .navigationTitle(session.document.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -100,6 +118,8 @@ struct EditorView: View {
             .statusBarHidden(model.chromeHidden)
             .background { shortcuts }
             .sheet(item: $sheet) { sheetContent($0) }
+            .onAppear(perform: jump)
+            .onChange(of: library.jumpRequest) { jump() }
             .photosPicker(isPresented: $choosingPhoto, selection: $photo, matching: .images)
             .onChange(of: photo) { _, item in
                 guard let item else { return }
@@ -144,6 +164,7 @@ struct EditorView: View {
             if recorder.recording?.doc == session.document.id {
                 Button("Grabando", systemImage: "record.circle.fill") { sheet = .recordings }.tint(.red)
             }
+            assistantStatus
             if session.saveError != nil {
                 Button("Sin guardar", systemImage: "exclamationmark.triangle.fill") { model.notice = session.saveError }.tint(.red)
             }
@@ -156,6 +177,39 @@ struct EditorView: View {
             }
             Button("Añadir página", systemImage: "doc.badge.plus") { sheet = .addPage }.disabled(model.readOnly)
             moreMenu
+        }
+    }
+
+    /// Respuestas del asistente en marcha o por leer.
+    @ViewBuilder private var assistantStatus: some View {
+        let mine = work.entries.filter { $0.doc == session.document.id }
+        if !mine.isEmpty {
+            Menu {
+                ForEach(mine.reversed()) { e in
+                    Button(e.job.name + (e.isRunning ? "…" : e.seen ? "" : " (nueva)"), systemImage: e.job.symbol) { sheet = .assistant(e.input, e.id) }
+                }
+            } label: {
+                if mine.contains(where: \.isRunning) { ProgressView().accessibilityLabel("El asistente está trabajando") }
+                else { Label("Respuestas del asistente", systemImage: "sparkles").symbolVariant(mine.contains { !$0.seen } ? .fill : .none).foregroundStyle(mine.contains { !$0.seen } ? Color.orange : .accentColor) }
+            }
+        }
+    }
+
+    private func finish(_ e: Exam) {
+        model.controller?.endText()
+        session.flush()
+        study.change(e.id) { $0.finished = Date() }
+        if Assistant.shared.isConfigured { study.mark(e.id); model.hint = "Entregado. La corrección aparecerá en Exámenes." } else { model.hint = "Entregado. Puedes ponerte nota en Exámenes." }
+    }
+
+    private func jump() {
+        guard let j = library.jumpRequest, j.ref.doc == session.document.id else { return }
+        library.jumpRequest = nil
+        sheet = nil
+        Task {
+            // El lienzo necesita estar colocado antes de moverse.
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            await model.controller?.reveal(j.words, on: j.ref.page)
         }
     }
 
@@ -172,6 +226,11 @@ struct EditorView: View {
                 Toggle("Modo diagrama", systemImage: "flowchart", isOn: $model.diagram).disabled(model.readOnly)
                 Button("Ajustar al ancho", systemImage: "arrow.left.and.right") { model.controller?.fitWidth() }
                 Button("Ocultar barras", systemImage: "rectangle.expand.vertical") { model.chromeHidden = true }
+            }
+            Section {
+                Button("Tapar para repasar", systemImage: "rectangle.dashed") { sheet = .cover }
+                Button("Tarjetas de repaso", systemImage: "rectangle.on.rectangle.angled") { sheet = .cards }
+                Button("Índice", systemImage: "list.bullet.indent") { sheet = .index }
             }
             Section {
                 Button("Asistente de la página", systemImage: "sparkles") { assist() }.disabled(model.readOnly)
@@ -193,6 +252,9 @@ struct EditorView: View {
             Button("Pegar", systemImage: "doc.on.clipboard") { model.controller?.paste() }
             Section("Estudio") {
                 Button("Gráfica", systemImage: "chart.xyaxis.line") { sheet = .smart(nil, .graph(GraphContent())) }
+                Button("Tabla de datos", systemImage: "tablecells") { sheet = .smart(nil, .table(TableContent(text: "x;y\n0;0\n1;2\n2;4"))) }
+                Button("Tabla periódica", systemImage: "atom") { sheet = .elements }
+                Button("Enlace a otra página", systemImage: "link") { sheet = .link }
                 Button("Fórmula", systemImage: "x.squareroot") { sheet = .smart(nil, .formula(FormulaContent())) }
                 Button("Calculadora", systemImage: "plus.forwardslash.minus") { sheet = .calculator }
                 Button("Bloque de código", systemImage: "chevron.left.forwardslash.chevron.right") { sheet = .smart(nil, .code(CodeContent())) }
@@ -254,7 +316,15 @@ struct EditorView: View {
     @ViewBuilder private func sheetContent(_ s: Sheet) -> some View {
         switch s {
         case .pages: PageManager(session: session, current: model.currentPage?.id) { go($0) }
-        case .search: DocumentSearch(session: session) { go($0) }
+        case .search: DocumentSearch(session: session) { page, words in
+            sheet = nil
+            Task { await model.controller?.reveal(words, on: page) }
+        }
+        case .cover: if let p = model.currentPage { CoverSheet(session: session, page: p) }
+        case .cards: if let p = model.currentPage { CardMaker(session: session, page: p.id) }
+        case .index: IndexSheet(session: session, go: go) { list in sheet = nil; model.controller?.insertIndex(list) }
+        case .link: LinkPicker(current: session.document.id) { model.controller?.insertSmart(SmartRenderer.make(.link($0))) }
+        case .elements: PeriodicTableView(insert: { model.controller?.insertText($0) }, insertBlank: { model.controller?.insertImage($0) })
         case .text: if let p = model.currentPage { RecognizedText(session: session, page: p.id) }
         case .stickers: StickerPicker(model: model)
         case .settings: SettingsView()
@@ -270,18 +340,18 @@ struct EditorView: View {
             SmartEditor(kind: kind, isNew: id == nil) { c in
                 if let id { model.controller?.updateSmart(id, c) } else { model.controller?.insertSmart(c) }
             }
-        case .assistant(let input): AssistantSheet(model: model, input: input)
+        case .assistant(let input, let job): AssistantSheet(model: model, input: input, current: job)
         case .calculator:
             CalculatorView(insert: { model.controller?.insertText($0) }, graph: { f in
                 var g = GraphContent()
                 g.functions[0].text = f
                 sheet = .smart(nil, .graph(g))
             })
-        case .recordings: RecordingsView(model: model, session: session) { sheet = .assistant($0) }
+        case .recordings: RecordingsView(model: model, session: session) { sheet = .assistant($0, nil) }
         }
     }
 
-    private func assist() { Task { if let i = await model.controller?.assistantInput() { sheet = .assistant(i) } } }
+    private func assist() { Task { if let i = await model.controller?.assistantInput() { sheet = .assistant(i, nil) } } }
 
     private func go(_ page: UUID) {
         sheet = nil

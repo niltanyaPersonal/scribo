@@ -15,6 +15,9 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var busy: String?
     /// Un cuaderno recién importado que la ventana activa debe abrir.
     @Published var openRequest: UUID?
+    /// Página a la que ir dentro del cuaderno, y palabras que resaltar en ella.
+    @Published var jumpRequest: Jump?
+    struct Jump: Equatable { var ref: PageRef; var words: [String] }
 
     private(set) var store: LibraryStore
     private var sessions: [UUID: WeakSession] = [:]
@@ -188,6 +191,9 @@ final class LibraryModel: ObservableObject {
         if let copy = await perform("Duplicando…", { try store.duplicate(d, title: d.title + " (copia)") }) { documents[copy.id] = copy }
     }
 
+    /// Incorpora un cuaderno ya guardado en disco.
+    func adopt(_ d: NotebookDocument) { documents[d.id] = d }
+
     func trash(_ id: UUID) { mutate(id) { $0.trashedAt = Date() } }
     func restore(_ id: UUID) { mutate(id) { $0.trashedAt = nil } }
 
@@ -294,6 +300,7 @@ final class LibraryModel: ObservableObject {
         guard done == true else { return }
         attempt { store = try LibraryStore(root: root) }
         reload()
+        StudyModel.shared.reload()
         if message == nil { message = "Copia restaurada: \(documents.count) cuadernos." }
     }
 }

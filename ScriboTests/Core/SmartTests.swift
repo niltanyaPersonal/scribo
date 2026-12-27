@@ -106,7 +106,8 @@ final class SmartTests: XCTestCase {
 
     func testSmartElementsSurviveStorage() throws {
         let kinds: [SmartContent.Kind] = [.graph(GraphContent()), .code(CodeContent(text: "print(1)")), .formula(FormulaContent(latex: "\\frac{1}{2}")),
-                                          .timeline(OutlineContent(text: "1: a")), .map(OutlineContent(text: "a\n b"))]
+                                          .timeline(OutlineContent(text: "1: a")), .map(OutlineContent(text: "a\n b")),
+                                          .table(TableContent(text: "x;y\n1;2")), .link(LinkContent(page: UUID(), title: "Tema 1"))]
         let page = PageContent(elements: kinds.map { PageElement(center: .zero, size: CGSize(width: 10, height: 10), kind: .smart(SmartContent(kind: $0, natural: CGSize(width: 20, height: 20)))) })
         XCTAssertEqual(try LibraryStore.decodePage(LibraryStore.encodePage(page)), page)
         XCTAssertTrue(page.elements[1].plainText.contains("print"))

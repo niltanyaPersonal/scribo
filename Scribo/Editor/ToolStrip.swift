@@ -204,6 +204,7 @@ struct SelectionBar: View {
                     item("Desbloquear", "lock.open") { c?.toggleLock() }
                 } else {
                     item("Asistente", "sparkles", assist)
+                    if info.link { item("Ir a la página", "arrow.up.right.square") { c?.followSelectedLink() } }
                     if info.smart { item("Editar", "slider.horizontal.3") { if let s = c?.selectedSmart { edit(s.id, s.content) } } }
                     item("Copiar", "doc.on.doc") { c?.copySelection() }
                     item("Cortar", "scissors") { c?.copySelection(cut: true) }

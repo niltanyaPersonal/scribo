@@ -13,10 +13,18 @@ struct ScriboApp: App {
                 .environmentObject(prefs)
                 .preferredColorScheme(prefs.colorScheme)
                 .task { await IndexService.shared.resume(library) }
+                .task {
+                    // Mientras se usa la app se reintenta la copia del día: el PC puede encenderse más tarde.
+                    while !Task.isCancelled {
+                        try? await Task.sleep(nanoseconds: 20_000_000_000)
+                        if UIApplication.shared.applicationState == .active { await PCBackup.shared.runIfDue() }
+                        try? await Task.sleep(nanoseconds: 600_000_000_000)
+                    }
+                }
         }
         .onChange(of: phase) { _, new in
             switch new {
-            case .active: Task { await SyncService.shared.sync() }
+            case .active: Task { await SyncService.shared.sync(); await PCBackup.shared.runIfDue(); await Reminders.shared.refresh() }
             case .inactive, .background: Lifecycle.save()
             @unknown default: break
             }
@@ -47,6 +55,7 @@ enum Lifecycle {
         }
         LibraryModel.shared.flushAll()
         Task {
+            await Reminders.shared.refresh()
             if app.applicationState == .background { await SyncService.shared.sync() }
             if token != .invalid { app.endBackgroundTask(token); token = .invalid }
         }

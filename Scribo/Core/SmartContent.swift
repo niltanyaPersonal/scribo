@@ -8,6 +8,8 @@ struct SmartContent: Codable, Equatable {
         case formula(FormulaContent)
         case timeline(OutlineContent)
         case map(OutlineContent)
+        case table(TableContent)
+        case link(LinkContent)
     }
     var kind: Kind
     /// Tamaño a escala 1. El elemento se dibuja ampliado o reducido respecto a él.
@@ -18,6 +20,8 @@ struct SmartContent: Codable, Equatable {
         case .graph(let g): return g.functions.map(\.text).joined(separator: "\n")
         case .code(let c): return c.text
         case .formula(let f): return f.latex
+        case .table(let t): return [t.title, t.text].filter { !$0.isEmpty }.joined(separator: "\n")
+        case .link(let l): return l.title
         case .timeline(let o), .map(let o): return [o.title, o.text].filter { !$0.isEmpty }.joined(separator: "\n")
         }
     }
@@ -26,7 +30,8 @@ struct SmartContent: Codable, Equatable {
         var s = self
         switch kind {
         case .graph(var g): if !g.functions.isEmpty { g.functions[0].color = c }; s.kind = .graph(g)
-        case .code: break
+        case .code, .link: break
+        case .table(var t): t.color = c; s.kind = .table(t)
         case .formula(var f): f.color = c; s.kind = .formula(f)
         case .timeline(var o): o.color = c; s.kind = .timeline(o)
         case .map(var o): o.color = c; s.kind = .map(o)
@@ -65,6 +70,13 @@ struct CodeContent: Codable, Equatable {
     var text = ""
     var dark = false
     var numbers = true
+}
+
+/// Enlace a otra página. Sin cuaderno, apunta al mismo en el que está: así sigue valiendo en una copia.
+struct LinkContent: Codable, Equatable {
+    var doc: UUID?
+    var page: UUID
+    var title: String
 }
 
 struct FormulaContent: Codable, Equatable {

@@ -1,10 +1,12 @@
-"""Servidor de IA de Scribo.
+"""Servidor de Scribo: IA y copias de seguridad.
 
 Hace de puente entre el iPad y Ollama. Solo escucha en este PC (127.0.0.1); Tailscale lo publica
 dentro de tu red privada. Exige un código y solo ofrece lo que Scribo necesita: desde fuera no se
-pueden borrar ni descargar modelos. No guarda ni registra el contenido de los apuntes.
+pueden borrar ni descargar modelos. No registra el contenido de los apuntes: las respuestas viven en memoria
+como mucho un día y en disco solo quedan las copias de seguridad.
 """
-import base64, binascii, hmac, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, uuid
+import base64, binascii, hashlib, hmac, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request, uuid, zipfile
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -13,7 +15,8 @@ OLLAMA = "http://127.0.0.1:11434"
 MODELO = os.environ.get("SCRIBO_MODELO", "qwen3.5:9b")
 VOZ = os.environ.get("SCRIBO_VOZ", "large-v3-turbo")
 CARPETA = Path(os.environ.get("SCRIBO_DATOS", Path(os.environ.get("LOCALAPPDATA", Path.home())) / "ScriboIA"))
-MAX_PETICION, MAX_AUDIO, MAX_TEXTO = 20 << 20, 400 << 20, 24_000
+COPIAS = Path(os.environ.get("SCRIBO_COPIAS", Path.home() / "Copias de Scribo"))
+MAX_PETICION, MAX_AUDIO, MAX_COPIA, MAX_TEXTO = 20 << 20, 400 << 20, 4 << 30, 24_000
 IDIOMAS = {"es": "español", "ca": "catalán", "en": "inglés", "fr": "francés", "de": "alemán", "it": "italiano", "pt": "portugués"}
 
 BASE = ("Eres el ayudante de estudio de un universitario dentro de su cuaderno digital. Recibes una foto de sus apuntes, "
@@ -22,7 +25,20 @@ BASE = ("Eres el ayudante de estudio de un universitario dentro de su cuaderno d
         "Si algo no se lee, dilo en lugar de inventarlo. ")
 PROSA = ("Responde en {idioma}, claro y breve. Escribe las fórmulas en texto normal con símbolos Unicode (x², √, ∫, ≤), sin LaTeX ni signos de dólar. "
          "Usa párrafos cortos o guiones, sin tablas ni títulos. ")
+PAGINAS = "Cada trozo de los apuntes empieza por [n], su número de página. "
 TAREAS = {
+    "resolver": PROSA + "Resuelve el ejercicio paso a paso. Numera los pasos y en cada uno di qué haces, por qué y el resultado parcial. Arrastra las unidades en todos los cálculos si las hay. "
+                "Si falta algún dato, dilo. Termina con una línea «Resultado: …» y otra «Comprobación: …» donde lo verifiques de otra forma.",
+    "asignatura": PROSA + PAGINAS + "Contesta a la pregunta usando solo esos trozos y cita detrás de cada afirmación el número del trozo del que sale, así: [3]. "
+                  "Si la respuesta no está en ellos, dilo y no la inventes.",
+    "tarjetas": PAGINAS + "Prepara tarjetas de repaso en {idioma} sobre lo importante de los apuntes. Cada pregunta trata una sola idea, se entiende sin ver los apuntes y no deja adivinar la respuesta; "
+                "la respuesta es corta. Usa solo lo que dicen los apuntes y no repitas ideas. En «pagina» pon el número del trozo del que sale. "
+                "Escribe las fórmulas en texto normal con símbolos Unicode, sin LaTeX. ",
+    "examen": PAGINAS + "Prepara un examen universitario en {idioma} para hacer a mano, con preguntas sobre temas distintos de los apuntes: mezcla teoría y ejercicios si la materia lo permite. "
+              "Los ejercicios deben ser nuevos pero resolverse con lo explicado, con datos completos. En «solucion» pon la solución correcta y breve, comprobando cada cálculo; en «tema», el tema en pocas palabras; "
+              "en «puntos», de 1 a 3 según la dificultad; en «pagina», el número del trozo donde se explica. Escribe las fórmulas en texto normal con símbolos Unicode, sin LaTeX. ",
+    "calificar": "Corrige en {idioma} la respuesta de un estudiante a una pregunta de examen. En la foto está su respuesta manuscrita. Comprueba tú los cálculos: la solución de referencia puede contener errores y hay otros caminos válidos. "
+                 "Pon en «nota» de 0 a 10: 0 si está en blanco, y valora el planteamiento aunque el resultado falle. En «comentario», en 1 a 3 frases, di qué está bien, el primer error y qué repasar. Sin LaTeX. ",
     "explicar": PROSA + "Explica lo que aparece como un buen profesor: la idea, por qué funciona y un ejemplo corto.",
     "pista": PROSA + "Da solo una pista que ayude a dar el siguiente paso. No resuelvas el ejercicio ni des el resultado.",
     "revisar": PROSA + "Revisa el ejercicio paso a paso comprobando cada cálculo. Señala el primer paso incorrecto, por qué lo es y cómo corregirlo. Si todo está bien, dilo claramente. No inventes errores.",
@@ -41,6 +57,13 @@ TAREAS = {
     "mapa": "Haz un mapa conceptual en {idioma} como esquema con sangría de dos espacios por nivel, una idea de 1 a 6 palabras por línea, la idea central en la primera línea, "
             "máximo 4 niveles y 30 líneas. Usa solo ideas de los apuntes. Devuelve solo el esquema, sin guiones.",
 }
+_t, _n = {"type": "string"}, {"type": "number"}
+def _lista(campos): return {"type": "object", "properties": {"lista": {"type": "array", "items": {"type": "object", "properties": campos, "required": list(campos)}}}, "required": ["lista"]}
+FORMATOS = {"tarjetas": _lista({"pregunta": _t, "respuesta": _t, "pagina": {"type": "integer"}}),
+            "examen": _lista({"enunciado": _t, "solucion": _t, "tema": _t, "puntos": _n, "pagina": {"type": "integer"}}),
+            "calificar": {"type": "object", "properties": {"nota": _n, "comentario": _t}, "required": ["nota", "comentario"]}}
+# Pensar antes de contestar tarda más y solo compensa donde hay cálculos.
+PIENSA = {"revisar", "resolver", "examen", "calificar"}
 SUPER = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 SIMBOLOS = {"\\rightarrow": "→", "\\implies": "⇒", "\\div": "÷", "\\alpha": "α", "\\beta": "β", "\\theta": "θ", "\\lambda": "λ", "\\Delta": "Δ", "\\cdot": "·", "\\times": "×", "\\leq": "≤", "\\geq": "≥", "\\neq": "≠", "\\pm": "±", "\\pi": "π", "\\infty": "∞", "\\int": "∫", "\\sum": "∑", "\\to": "→", "\\approx": "≈", "\\Rightarrow": "⇒"}
 EXACTAS = {"traducir", "corregir", "transcribir", "formula", "codigo", "cronologia", "mapa"}
@@ -99,10 +122,31 @@ def limpiar(tarea, t):
     return t, ""
 
 
-def preguntar(p):
+def ordenar(tarea, t):
+    """Convierte el JSON del modelo en datos comprobados. Lo que venga a medias se descarta."""
+    try: d = json.loads(t)
+    except ValueError: raise Fallo(502, "La IA no ha terminado la respuesta. Prueba con menos páginas.")
+    if not isinstance(d, dict): raise Fallo(502, "La IA ha dado una respuesta que no se entiende.")
+    if tarea == "calificar":
+        try: nota = float(d["nota"])
+        except (KeyError, TypeError, ValueError): raise Fallo(502, "La IA no ha puesto nota.")
+        return [{"nota": min(10.0, max(0.0, nota)) if nota == nota else 0.0, "comentario": sin_latex(str(d.get("comentario", "")))}]
+    textos = ("pregunta", "respuesta") if tarea == "tarjetas" else ("enunciado", "solucion", "tema")
+    salida = []
+    for x in d.get("lista") or []:
+        if not isinstance(x, dict) or not all(isinstance(x.get(k), str) and x[k].strip() for k in textos): continue
+        y = {k: sin_latex(x[k]).strip() for k in textos}
+        y["pagina"] = x["pagina"] if isinstance(x.get("pagina"), int) else 0
+        if tarea == "examen": y["puntos"] = min(10, max(1, x["puntos"])) if isinstance(x.get("puntos"), (int, float)) else 1
+        salida.append(y)
+    if not salida: raise Fallo(502, "La IA no ha encontrado material suficiente en esas páginas.")
+    return salida
+
+
+def preguntar(p, cancelado=lambda: False):
     tarea = p.get("tarea")
     if tarea not in TAREAS: raise Fallo(400, "Tarea desconocida.")
-    texto, pregunta = str(p.get("texto") or "")[:MAX_TEXTO], str(p.get("pregunta") or "")[:2000]
+    texto, pregunta = str(p.get("texto") or "")[:MAX_TEXTO if tarea not in PIENSA else 14_000], str(p.get("pregunta") or "")[:2000]
     imagen = p.get("imagen")
     if imagen:
         try: base64.b64decode(imagen, validate=True)
@@ -112,26 +156,122 @@ def preguntar(p):
     sistema = BASE + TAREAS[tarea].format(idioma=idioma, destino=IDIOMAS.get(p.get("destino"), "inglés"))
     partes = []
     if texto.strip(): partes.append(f"Texto de los apuntes:\n<<<\n{texto}\n>>>")
+    if tarea in ("tarjetas", "examen"):
+        try: n = min(30 if tarea == "tarjetas" else 10, max(1, int(p.get("cantidad") or 8)))
+        except (TypeError, ValueError): raise Fallo(400, "La cantidad no es válida.")
+        partes.append(f"Prepara {n}, o menos si no hay material para tantas.")
     if pregunta: partes.append("Pregunta del estudiante: " + pregunta)
     mensaje = {"role": "user", "content": "\n\n".join(partes) or "Analiza la imagen."}
     if imagen: mensaje["images"] = [imagen]
-    cuerpo = {"model": p.get("_modelo") or MODELO, "stream": False, "keep_alive": "10m",
-              # Pensar antes de contestar solo compensa al comprobar cálculos.
-              "think": tarea == "revisar",
+    cuerpo = {"model": p.get("_modelo") or MODELO, "stream": True, "keep_alive": "10m",
+              "think": tarea in PIENSA,
               "messages": [{"role": "system", "content": sistema}, mensaje],
-              "options": {"num_ctx": 12288, "num_predict": 6000 if tarea == "revisar" else 2500, "temperature": 0.1 if tarea in EXACTAS else 0.4}}
-    if not gpu.acquire(timeout=120): raise Fallo(503, "La IA está ocupada con otra petición.")
+              "options": {"num_ctx": 12288, "num_predict": 6000 if tarea in PIENSA else 3500 if tarea == "tarjetas" else 2500, "temperature": 0.1 if tarea in EXACTAS else 0.4}}
+    if tarea in FORMATOS: cuerpo["format"] = FORMATOS[tarea]
+    if not gpu.acquire(timeout=600): raise Fallo(503, "La IA está ocupada con otra petición.")
     try:
         r = urllib.request.Request(OLLAMA + "/api/chat", json.dumps(cuerpo).encode(), {"Content-Type": "application/json"})
-        with urllib.request.urlopen(r, timeout=280) as f: d = json.load(f)
+        texto_final, d = [], {}
+        if cancelado(): raise Fallo(499, "Cancelado.")
+        # Por partes: si se cancela, cerrar la conexión hace que Ollama pare.
+        with urllib.request.urlopen(r, timeout=280) as f:
+            for linea in f:
+                if cancelado(): raise Fallo(499, "Cancelado.")
+                d = json.loads(linea)
+                if "error" in d: raise Fallo(502, "La IA del PC ha dado un error.")
+                texto_final.append(d.get("message", {}).get("content", ""))
     except urllib.error.HTTPError as e:
         raise Fallo(502, "Falta el modelo de IA en el PC." if e.code == 404 else "La IA del PC ha dado un error.")
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except (ValueError, OSError):
         raise Fallo(502, "Ollama no responde en el PC. Comprueba que está abierto.")
     finally: gpu.release()
-    t, lenguaje = limpiar(tarea, d.get("message", {}).get("content", ""))
+    if tarea in FORMATOS: return {"texto": "", "datos": ordenar(tarea, "".join(texto_final))}
+    t, lenguaje = limpiar(tarea, "".join(texto_final))
     if not t: raise Fallo(502, "La IA no ha dado ninguna respuesta. Prueba con una selección más pequeña.")
     return {"texto": t, "lenguaje": lenguaje, "cortado": d.get("done_reason") == "length"}
+
+
+def crear_trabajo(vida):
+    id_ = uuid.uuid4().hex
+    with cerrojo:
+        for k in [k for k, v in trabajos.items() if time.time() > v["caduca"]]: del trabajos[k]
+        trabajos[id_] = {"estado": "en curso", "progreso": 0, "caduca": time.time() + vida}
+    return id_
+
+
+def encargar(p):
+    """Contesta aparte: el iPad puede cambiar de app o perder la red y recoger la respuesta después."""
+    id_ = crear_trabajo(86400)
+    def hacer():
+        try: fin = {"estado": "listo", "respuesta": preguntar(p, lambda: trabajos.get(id_, {}).get("cancelado", True))}
+        except Fallo as e: fin = {"estado": "error", "error": e.texto}
+        except Exception as e:
+            print("Encargo fallido:", type(e).__name__, flush=True)
+            fin = {"estado": "error", "error": "Error interno del servidor."}
+        with cerrojo:
+            if id_ in trabajos: trabajos[id_].update(fin)
+    with cerrojo: trabajos[id_]["cancelado"] = False
+    threading.Thread(target=hacer, daemon=True).start()
+    return {"trabajo": id_}
+
+
+# MARK: Copias de seguridad
+
+NOMBRE = re.compile(r"Scribo (\d{4})-(\d\d)-(\d\d) (\d\d)\.(\d\d)\.(\d\d)\.zip")
+guardando = threading.Lock()
+
+
+def copias():
+    if not COPIAS.is_dir(): return []
+    return [{"nombre": f.name, "bytes": f.stat().st_size} for f in sorted(COPIAS.iterdir(), reverse=True) if NOMBRE.fullmatch(f.name)]
+
+
+def sobrantes(nombres):
+    """Se conservan las 3 últimas, la última de cada uno de los 14 días más recientes y la de cada uno de los 12 meses más recientes."""
+    orden, dias, meses, guardar = sorted(nombres, reverse=True), [], [], set()
+    for i, n in enumerate(orden):
+        dia, mes = n[7:17], n[7:14]
+        if i < 3: guardar.add(n)
+        if dia not in dias:
+            dias.append(dia)
+            if len(dias) <= 14: guardar.add(n)
+        if mes not in meses:
+            meses.append(mes)
+            if len(meses) <= 12: guardar.add(n)
+    return [n for n in orden if n not in guardar]
+
+
+def guardar_copia(leer, resta, huella):
+    if not re.fullmatch(r"[0-9a-f]{64}", huella): raise Fallo(400, "Falta la huella de la copia.")
+    if not guardando.acquire(blocking=False): raise Fallo(409, "Ya se está guardando otra copia.")
+    try:
+        COPIAS.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(COPIAS).free < resta + (1 << 30): raise Fallo(507, "No queda sitio en el disco del PC.")
+        fd, parcial = tempfile.mkstemp(suffix=".parcial", dir=COPIAS)
+        try:
+            h = hashlib.sha256()
+            with os.fdopen(fd, "wb") as out:
+                while resta:
+                    b = leer(min(resta, 1 << 20))
+                    if not b: raise Fallo(400, "La copia ha llegado incompleta.")
+                    out.write(b); h.update(b); resta -= len(b)
+                out.flush(); os.fsync(out.fileno())
+            if not hmac.compare_digest(h.hexdigest(), huella): raise Fallo(422, "La copia ha llegado dañada.")
+            # Se relee del disco entera: una copia que no se puede abrir no es una copia.
+            try:
+                with zipfile.ZipFile(parcial) as z:
+                    cuadernos = sum(bool(re.fullmatch(r"library/.+/document\.json", n)) for n in z.namelist())
+                    if z.testzip() or json.loads(z.read("scribo.json")).get("kind") != "library": raise ValueError
+            except (zipfile.BadZipFile, KeyError, ValueError): raise Fallo(422, "El archivo no es una copia de Scribo válida.")
+            nombre = datetime.now().strftime("Scribo %Y-%m-%d %H.%M.%S.zip")
+            os.replace(parcial, COPIAS / nombre)
+        finally:
+            if os.path.exists(parcial): os.unlink(parcial)
+        # Solo se retiran copias antiguas cuando la nueva ya está comprobada y tiene cuadernos.
+        if cuadernos:
+            for n in sobrantes([c["nombre"] for c in copias()]): (COPIAS / n).unlink(missing_ok=True)
+        return {"nombre": nombre, "cuadernos": cuadernos}
+    finally: guardando.release()
 
 
 def leer_audio(ruta):
@@ -211,29 +351,50 @@ class Peticion(BaseHTTPRequestHandler):
             print("Error interno:", type(e).__name__, flush=True)
             self.responder(500, {"error": "Error interno del servidor."})
 
+    def enviar_copia(self, nombre):
+        try:
+            self.autorizar()
+            # El patrón no admite barras ni «..»: solo se sirven copias.
+            if not NOMBRE.fullmatch(nombre) or not (COPIAS / nombre).is_file(): raise Fallo(404, "Esa copia ya no está en el PC.")
+            with open(COPIAS / nombre, "rb") as f:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size))
+                self.end_headers()
+                shutil.copyfileobj(f, self.wfile, 1 << 20)
+        except Fallo as e: self.responder(e.codigo, {"error": e.texto})
+        except OSError: self.close_connection = True
+
     def do_GET(self):
+        if self.path.startswith("/copia/"): return self.enviar_copia(urllib.parse.unquote(self.path[7:]))
         def f():
             if self.path == "/salud":
                 try:
                     with urllib.request.urlopen(OLLAMA + "/api/tags", timeout=4) as r: hay = MODELO in [m["name"] for m in json.load(r)["models"]]
                 except (OSError, ValueError): hay = False
-                return {"ok": hay, "modelo": MODELO}
+                return {"ok": hay, "modelo": MODELO, "version": 2}
             if self.path.startswith("/trabajo/"):
                 with cerrojo: t = trabajos.get(self.path[9:]); t = dict(t) if t else None
                 if not t: raise Fallo(404, "Esa transcripción ya no está en el PC.")
-                t.pop("creado", None)
-                return t
+                return {k: v for k, v in t.items() if k not in ("caduca", "cancelado")}
+            if self.path == "/copias": return {"copias": copias(), "carpeta": str(COPIAS)}
             raise Fallo(404, "No existe.")
         self.atender(f)
 
     def do_POST(self):
         def f():
-            if self.path == "/preguntar":
+            if self.path == "/copia":
+                return guardar_copia(self.rfile.read, self.largo(MAX_COPIA), self.headers.get("X-Huella", "").lower())
+            if self.path.startswith("/cancelar/"):
+                with cerrojo:
+                    if self.path[10:] in trabajos: trabajos[self.path[10:]]["cancelado"] = True
+                return {}
+            if self.path in ("/preguntar", "/encargar"):
                 try: p = json.loads(self.rfile.read(self.largo(MAX_PETICION)))
                 except ValueError: raise Fallo(400, "Petición no válida.")
                 if not isinstance(p, dict): raise Fallo(400, "Petición no válida.")
                 p.pop("_modelo", None)
-                return preguntar(p)
+                return encargar(p) if self.path == "/encargar" else preguntar(p)
             if self.path == "/transcribir":
                 resta = self.largo(MAX_AUDIO)
                 fd, ruta = tempfile.mkstemp(suffix=".caf")
@@ -244,10 +405,7 @@ class Peticion(BaseHTTPRequestHandler):
                             if not b: raise Fallo(400, "La grabación ha llegado incompleta.")
                             out.write(b); resta -= len(b)
                 except BaseException: os.unlink(ruta); raise
-                id_ = uuid.uuid4().hex
-                with cerrojo:
-                    for k in [k for k, v in trabajos.items() if time.time() - v["creado"] > 86400]: del trabajos[k]
-                    trabajos[id_] = {"estado": "en curso", "progreso": 0, "creado": time.time()}
+                id_ = crear_trabajo(86400)
                 threading.Thread(target=transcribir, args=(id_, ruta), daemon=True).start()
                 return {"trabajo": id_}
             raise Fallo(404, "No existe.")
@@ -272,7 +430,7 @@ if __name__ == "__main__":
     s = ThreadingHTTPServer(("127.0.0.1", PUERTO), Peticion)
     tunel, donde = publicar()
     print(f"\n  IA de Scribo ({MODELO})\n")
-    if tunel: print(f"  Dirección del PC:  {donde}\n  Código:            {Peticion.codigo}\n\n  Escríbelos en el iPad: Scribo > Ajustes > IA en tu PC.\n  Deja esta ventana abierta mientras la uses. Para apagarla, ciérrala.", flush=True)
+    if tunel: print(f"  Dirección del PC:  {donde}\n  Código:            {Peticion.codigo}\n\n  Escríbelos en el iPad: Scribo > Ajustes > IA en tu PC.\n  Deja esta ventana abierta: sin ella no hay IA ni copias. Para apagarla, ciérrala.\n  Copias de tus cuadernos: {COPIAS}", flush=True)
     else: print("  ATENCIÓN: el iPad no podrá conectar.\n  " + donde, flush=True)
     try: s.serve_forever()
     except KeyboardInterrupt: pass

@@ -21,6 +21,8 @@ final class PageView: UIView {
     private let below = UIView(), above = UIView()
     private var elementViews: [UUID: ElementView] = [:]
     private let shapePreview = CAShapeLayer()
+    private let marks = UIView()
+    private var marked: [CGRect] = []
     private(set) var scale: CGFloat = 1
     private var pane = CGRect.null
     /// Elementos ocultos mientras se arrastra su instantánea.
@@ -48,8 +50,8 @@ final class PageView: UIView {
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.pinchGestureRecognizer?.isEnabled = false
 
-        for v in [paper, below, canvas, above, overlay] as [UIView] { addSubview(v) }
-        for v in [paper, below, above] as [UIView] { v.isUserInteractionEnabled = false }
+        for v in [paper, below, canvas, above, marks, overlay] as [UIView] { addSubview(v) }
+        for v in [paper, below, above, marks] as [UIView] { v.isUserInteractionEnabled = false }
         for v in [below, above] { v.clipsToBounds = true }
         shapePreview.fillColor = nil
         shapePreview.lineCap = .round
@@ -97,7 +99,8 @@ final class PageView: UIView {
         self.scale = scale
         layer.shadowPath = CGPath(rect: bounds, transform: nil)
         guard changed else { return }
-        for v in [below, above, overlay] as [UIView] { v.frame = bounds }
+        for v in [below, above, marks, overlay] as [UIView] { v.frame = bounds }
+        placeMarks()
         for v in elementViews.values { v.rescale(scale) }
         overlay.scale = scale
         canvas.minimumZoomScale = min(scale, canvas.minimumZoomScale)
@@ -125,6 +128,34 @@ final class PageView: UIView {
         canvas.contentOffset = next.origin
         paper.show(window: next, pageSize: bounds.size, scale: scale, displayScale: displayScale)
     }
+
+    // MARK: Palabras encontradas
+
+    /// Resalta unas zonas durante unos segundos. No forma parte de los apuntes.
+    func highlight(_ rects: [CGRect]) {
+        marked = rects
+        marks.layer.removeAllAnimations()
+        marks.alpha = 1
+        placeMarks()
+        UIView.animate(withDuration: 1.2, delay: 6, options: [.allowUserInteraction]) { self.marks.alpha = 0 } completion: { [weak self] ended in
+            guard ended else { return }
+            self?.marked = []
+            self?.placeMarks()
+        }
+    }
+
+    private func placeMarks() {
+        marks.subviews.forEach { $0.removeFromSuperview() }
+        for r in marked {
+            let v = UIView(frame: CGRect(x: r.minX * scale, y: r.minY * scale, width: r.width * scale, height: r.height * scale).insetBy(dx: -3, dy: -2))
+            v.backgroundColor = UIColor.systemYellow.withAlphaComponent(0.4)
+            v.layer.borderColor = UIColor.systemOrange.cgColor
+            v.layer.borderWidth = 2
+            v.layer.cornerRadius = 5
+            marks.addSubview(v)
+        }
+    }
+    var highlightCount: Int { marked.count }
 
     // MARK: Vista previa de formas reconocidas
 

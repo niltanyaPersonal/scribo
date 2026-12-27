@@ -16,14 +16,13 @@ struct AssistantInput: Identifiable {
 struct AssistantSheet: View {
     let model: EditorModel
     @State var input: AssistantInput
-    @EnvironmentObject private var prefs: PreferencesStore
+    /// Trabajo que se está viendo; sigue en marcha aunque se cierre esta ventana.
+    @State var current: UUID?
+    @ObservedObject private var work = AssistantJobs.shared
     @ObservedObject private var ai = Assistant.shared
     @Environment(\.dismiss) private var dismiss
     @State private var question = ""
-    @State private var answer = ""
-    @State private var title = ""
     @State private var error: String?
-    @State private var running: Task<Void, Never>?
     @State private var smart: Smart?
     @State private var term: Term?
     @State private var translating = false
@@ -33,6 +32,8 @@ struct AssistantSheet: View {
     private struct Smart: Identifiable { let id = UUID(); var kind: SmartContent.Kind }
     private struct Term: Identifiable { var id: String }
     private static let languages = [("es", "Español"), ("ca", "Catalán"), ("en", "Inglés"), ("fr", "Francés"), ("de", "Alemán"), ("it", "Italiano"), ("pt", "Portugués")]
+    private var entry: AssistantJobs.Entry? { work.entries.first { $0.id == current } }
+    private var running: Bool { entry?.isRunning == true }
     private var hasText: Bool { !input.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
@@ -70,20 +71,25 @@ struct AssistantSheet: View {
             }
             .sheet(item: $term) { DictionaryView(term: $0.id) }
             .modifier(SystemTranslation(shown: $translating, text: input.text))
-            .onDisappear { running?.cancel() }
+            .onAppear { if let current { work.see(current) } }
+            .onChange(of: running) { _, now in
+                guard !now, let e = entry else { return }
+                work.see(e.id)
+                review(e)
+            }
         }
     }
 
     @ViewBuilder private var jobs: some View {
         Section {
-            grid([.explicar, .pista, .revisar, .resumir, .definir, .corregir])
+            grid([.explicar, .pista, .resolver, .revisar, .resumir, .definir, .corregir])
             HStack {
                 TextField("Pregunta lo que quieras sobre esto", text: $question, axis: .vertical).lineLimit(1...4)
                 Button("Preguntar", systemImage: "arrow.up.circle.fill") { run(.preguntar) }.labelStyle(.iconOnly).font(.title2)
-                    .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || running != nil)
+                    .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || running)
             }
             HStack {
-                Button(Assistant.Job.traducir.name, systemImage: Assistant.Job.traducir.symbol) { run(.traducir) }.disabled(running != nil)
+                Button(Assistant.Job.traducir.name, systemImage: Assistant.Job.traducir.symbol) { run(.traducir) }.disabled(running)
                 Spacer()
                 Picker("Traducir al", selection: $target) { ForEach(Self.languages, id: \.0) { Text($0.1).tag($0.0) } }.labelsHidden()
             }
@@ -100,65 +106,59 @@ struct AssistantSheet: View {
                 Button { run(j) } label: { Label(j.name, systemImage: j.symbol).font(.subheadline).frame(maxWidth: .infinity, minHeight: 34) }.buttonStyle(.bordered)
             }
         }
-        .disabled(running != nil)
+        .disabled(running)
     }
 
     @ViewBuilder private var result: some View {
-        if running != nil {
-            Section { HStack { ProgressView(); Text("\(title)…"); Spacer(); Button("Cancelar") { running?.cancel(); running = nil } } }
-        }
         if let error { Section { Label(error, systemImage: "exclamationmark.triangle") } }
-        if !answer.isEmpty {
-            Section {
-                Text((try? AttributedString(markdown: answer, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(answer)).textSelection(.enabled)
-                HStack {
-                    Button("Insertar en la página", systemImage: "square.and.arrow.down.on.square") {
-                        model.controller?.insertText(answer.replacingOccurrences(of: "**", with: ""), on: input.page, below: input.area)
-                        dismiss()
-                    }
-                    Spacer()
-                    Button("Copiar", systemImage: "doc.on.doc") { UIPasteboard.general.string = answer }
+        if let e = entry {
+            switch e.state {
+            case .running:
+                Section { HStack { ProgressView(); Text("\(e.job.name)…"); Spacer(); Button("Cancelar") { work.cancel(e.id); current = nil } } } footer: {
+                    Text("Puedes cerrar esta ventana o cambiar de app: la respuesta te espera en el botón ✨ de arriba.")
                 }
-                .buttonStyle(.borderless)
-            } header: { Text(title) } footer: { Text("La IA puede equivocarse, sobre todo en cálculos. Compruébalo.") }
+            case .failed(let m): Section { Label(m, systemImage: "exclamationmark.triangle") }
+            case .done(let a):
+                if Self.clean(a, e.job) != nil {
+                    Section { Button("Revisar e insertar: \(e.job.name.lowercased())", systemImage: e.job.symbol) { review(e) } }
+                } else { text(a.texto + (a.cortado == true ? "\n\n(Respuesta cortada por ser muy larga)" : ""), e) }
+            }
         }
+    }
+
+    private func text(_ answer: String, _ e: AssistantJobs.Entry) -> some View {
+        Section {
+            Text((try? AttributedString(markdown: answer, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(answer)).textSelection(.enabled)
+            HStack {
+                Button("Insertar en la página", systemImage: "square.and.arrow.down.on.square") {
+                    model.controller?.insertText(answer.replacingOccurrences(of: "**", with: ""), on: e.input.page, below: e.input.area)
+                    dismiss()
+                }
+                Spacer()
+                Button("Copiar", systemImage: "doc.on.doc") { UIPasteboard.general.string = answer }
+            }
+            .buttonStyle(.borderless)
+        } header: { Text(e.job.name) } footer: { Text("La IA puede equivocarse, sobre todo en cálculos. Compruébalo.") }
+    }
+
+    /// Resultado que se inserta como objeto editable en vez de como texto.
+    private static func clean(_ a: Assistant.Answer, _ job: Assistant.Job) -> SmartContent.Kind? {
+        switch job {
+        case .formula: return .formula(FormulaContent(latex: a.texto))
+        case .codigo: return .code(CodeContent(language: CodeLanguage(named: a.lenguaje ?? ""), text: a.texto))
+        case .cronologia: return .timeline(OutlineContent(text: a.texto))
+        case .mapa: return .map(OutlineContent(text: a.texto))
+        default: return nil
+        }
+    }
+
+    private func review(_ e: AssistantJobs.Entry) {
+        if case .done(let a) = e.state, let k = Self.clean(a, e.job) { smart = Smart(kind: k) }
     }
 
     private func run(_ job: Assistant.Job) {
         error = nil
-        answer = ""
-        title = job.name
-        let text = input.text, q = question
-        let image = input.image?.jpegForAssistant
-        running = Task {
-            defer { if !Task.isCancelled { running = nil } }
-            do {
-                let a = try await ai.ask(job, text: text, image: image, question: job == .preguntar ? q : "", language: language, target: target)
-                guard !Task.isCancelled else { return }
-                switch job {
-                case .formula: smart = Smart(kind: .formula(FormulaContent(latex: a.texto)))
-                case .codigo: smart = Smart(kind: .code(CodeContent(language: CodeLanguage(named: a.lenguaje ?? ""), text: a.texto)))
-                case .cronologia: smart = Smart(kind: .timeline(OutlineContent(text: a.texto)))
-                case .mapa: smart = Smart(kind: .map(OutlineContent(text: a.texto)))
-                default: answer = a.texto + (a.cortado == true ? "\n\n(Respuesta cortada por ser muy larga)" : "")
-                }
-            } catch is CancellationError {} catch { if !Task.isCancelled { self.error = error.localizedDescription } }
-        }
-    }
-}
-
-private extension UIImage {
-    /// Fondo blanco y tamaño contenido: la tinta suelta es transparente y el modelo no la vería.
-    var jpegForAssistant: Data? {
-        let k = min(1, 1600 / max(size.width * scale, size.height * scale, 1)), s = CGSize(width: max(1, size.width * scale * k), height: max(1, size.height * scale * k))
-        let f = UIGraphicsImageRendererFormat()
-        f.scale = 1
-        f.opaque = true
-        return UIGraphicsImageRenderer(size: CGSize(width: s.width + 40, height: s.height + 40), format: f).image { c in
-            UIColor.white.setFill()
-            c.fill(CGRect(x: 0, y: 0, width: s.width + 40, height: s.height + 40))
-            draw(in: CGRect(origin: CGPoint(x: 20, y: 20), size: s))
-        }.jpegData(compressionQuality: 0.9)
+        current = work.start(job, input, doc: model.session.document.id, question: job == .preguntar ? question : "", language: language, target: target)
     }
 }
 

@@ -46,7 +46,9 @@ struct SettingsView: View {
                 }
                 recognition
                 AssistantSettings()
+                PCBackupSettings { pending = $0 }
                 backup
+                ReminderSettings()
                 cloud
             }
             .navigationTitle("Ajustes").navigationBarTitleDisplayMode(.inline)
@@ -115,6 +117,21 @@ struct SettingsView: View {
             }
         } header: { Text("Sincronización (opcional)") } footer: {
             Text("Guarda cada cuaderno en la carpeta que elijas al abrir y cerrar la app. Si dos dispositivos cambian el mismo cuaderno, se conservan ambas versiones.")
+        }
+    }
+}
+
+private struct ReminderSettings: View {
+    @ObservedObject private var reminders = Reminders.shared
+
+    var body: some View {
+        Section {
+            Toggle("Avisarme", isOn: Binding(get: { reminders.enabled }, set: { on in Task { await reminders.setEnabled(on) } }))
+            if reminders.enabled { Picker("Hora", selection: $reminders.hour) { ForEach(7..<24, id: \.self) { Text("\($0):00").tag($0) } } }
+            if reminders.denied { Text("Activa las notificaciones en Ajustes del iPad → Notificaciones → Scribo.").font(.footnote).foregroundStyle(.secondary) }
+            if let e = Reminders.expiration { LabeledContent("Scribo caduca", value: e.formatted(date: .abbreviated, time: .shortened)) }
+        } header: { Text("Avisos") } footer: {
+            Text("Repasos pendientes, exámenes y la caducidad de la app. Con una cuenta de Apple gratuita hay que reinstalar Scribo desde el PC cada 7 días; tus cuadernos se conservan si no la borras.")
         }
     }
 }

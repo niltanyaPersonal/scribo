@@ -1,0 +1,293 @@
+import SwiftUI
+
+/// Tarjetas y exámenes. Se guardan dentro de la biblioteca, así que entran en las copias.
+@MainActor
+final class StudyModel: ObservableObject {
+    static let shared = StudyModel()
+    @Published private(set) var data = StudyData()
+    /// Si el fichero no se puede leer no se escribe encima: puede recuperarse de una copia.
+    @Published private(set) var blocked = false
+    /// Trabajos de IA en marcha y sus fallos, por cuaderno o examen.
+    @Published var working: [UUID: String] = [:]
+    @Published var failures: [UUID: String] = [:]
+    @Published var drafts: [UUID: [Draft]] = [:]
+
+    private init() { reload() }
+
+    func reload() {
+        do { data = try LibraryModel.shared.store.loadStudy(); blocked = false } catch { data = StudyData(); blocked = true }
+    }
+
+    func update(_ body: (inout StudyData) -> Void) {
+        let library = LibraryModel.shared
+        guard !blocked else { library.message = "No se pueden leer las tarjetas y exámenes guardados. No se han borrado: restaura una copia para recuperarlos."; return }
+        var d = data
+        body(&d)
+        guard d != data else { return }
+        library.attempt { try library.store.saveStudy(d); data = d }
+    }
+
+    /// Tarjetas de cuadernos y páginas que siguen existiendo.
+    var liveCards: [StudyCard] {
+        let pages = LibraryModel.shared.documents.values.filter { $0.trashedAt == nil }.reduce(into: [UUID: Set<UUID>]()) { $0[$1.id] = Set($1.pages.map(\.id)) }
+        return data.cards.filter { c in
+            guard let p = pages[c.doc] else { return false }
+            if case .mask = c.content { return p.contains(c.page) }
+            return true
+        }
+    }
+    func due(_ now: Date = Date()) -> [StudyCard] { liveCards.filter { $0.due <= now }.sorted { $0.due < $1.due } }
+
+    func grade(_ card: StudyCard, _ g: StudyCard.Grade) {
+        update { d in
+            guard let i = d.cards.firstIndex(where: { $0.id == card.id }) else { return }
+            d.cards[i] = d.cards[i].graded(g, exam: d.nextExam(for: card.doc))
+        }
+    }
+
+    /// Sustituye las zonas tapadas de una página; las que no cambian conservan su historial.
+    func setMasks(_ rects: [CGRect], doc: UUID, page: UUID) {
+        update { d in
+            let old = d.cards.filter { $0.doc == doc && $0.page == page }
+            d.cards.removeAll { c in if case .mask = c.content { return c.doc == doc && c.page == page } else { return false } }
+            for r in rects {
+                var c = old.first { if case .mask(let o, _) = $0.content { return o == r } else { return false } } ?? StudyCard(doc: doc, page: page, content: .mask(r, others: []))
+                c.content = .mask(r, others: rects.filter { $0 != r })
+                d.cards.append(c)
+            }
+        }
+    }
+    func masks(doc: UUID, page: UUID) -> [CGRect] {
+        data.cards.filter { $0.doc == doc && $0.page == page }.compactMap { if case .mask(let r, _) = $0.content { return r } else { return nil } }
+    }
+
+    // MARK: Texto de los apuntes para la IA
+
+    struct Source { var page: PageRef; var number: Int; var title: String; var text: String }
+
+    /// Páginas con texto de los cuadernos elegidos, en orden y numeradas para poder citarlas.
+    static func sources(_ docs: [UUID], pages: Set<UUID>? = nil) async -> [Source] {
+        let library = LibraryModel.shared, store = library.store
+        library.flushAll()
+        let list = docs.compactMap { library.documents[$0] }
+        let loaded = await Task.detached { list.map { ($0, store.loadIndex($0.id)) } }.value
+        var out: [Source] = []
+        for (d, i) in loaded {
+            for (n, p) in d.pages.enumerated() where pages?.contains(p.id) ?? true {
+                let t = i[p.id].all.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !t.isEmpty { out.append(Source(page: PageRef(doc: d.id, page: p.id), number: n + 1, title: d.title, text: t)) }
+            }
+        }
+        return out
+    }
+
+    /// Texto con «[n]» delante de cada página. Si no cabe, todas ceden espacio por igual.
+    static func prompt(_ s: [Source], limit: Int) -> String {
+        guard !s.isEmpty else { return "" }
+        // Con demasiadas páginas cada una quedaría en nada: se toman repartidas por todo el temario.
+        let most = max(1, limit / 250), step = max(1, Double(s.count) / Double(most))
+        let used = Array(stride(from: 0, to: Double(s.count), by: step)).map { Int($0) }.filter { $0 < s.count }
+        return StudyText.sample(used.map { "[\($0 + 1)]\n\(s[$0].text)" }, limit: limit)
+    }
+}
+
+extension LibraryModel {
+    /// Lleva a una página concreta, esté el cuaderno abierto o no, y resalta unas palabras.
+    func jump(to ref: PageRef, words: [String] = []) {
+        guard let d = documents[ref.doc], d.trashedAt == nil else { message = "Ese cuaderno ya no está en la biblioteca."; return }
+        guard d.pages.contains(where: { $0.id == ref.page }) else { message = "Esa página ya no existe."; return }
+        jumpRequest = Jump(ref: ref, words: words)
+        guard !isOpen(ref.doc) else { return }
+        updateLocal { $0.lastPage[ref.doc.uuidString] = ref.page }
+        openRequest = ref.doc
+    }
+}
+
+// MARK: - Trabajos de IA
+
+/// Preguntas al asistente que siguen en marcha aunque se cierre su ventana.
+@MainActor
+final class AssistantJobs: ObservableObject {
+    static let shared = AssistantJobs()
+    enum State { case running, done(Assistant.Answer), failed(String) }
+    struct Entry: Identifiable {
+        let id = UUID()
+        var doc: UUID
+        var input: AssistantInput
+        var job: Assistant.Job
+        var state = State.running
+        var seen = false
+        var isRunning: Bool { if case .running = state { return true } else { return false } }
+    }
+    @Published private(set) var entries: [Entry] = []
+    private var tasks: [UUID: Task<Void, Never>] = [:]
+
+    func start(_ job: Assistant.Job, _ input: AssistantInput, doc: UUID, question: String, language: String, target: String) -> UUID {
+        let e = Entry(doc: doc, input: input, job: job)
+        entries.append(e)
+        // Las respuestas antiguas ya vistas dejan sitio.
+        while entries.count > 8, let i = entries.firstIndex(where: { !$0.isRunning }) { entries.remove(at: i) }
+        let image = input.image?.jpegForAssistant()
+        tasks[e.id] = Task {
+            let state: State
+            do { state = .done(try await Assistant.shared.ask(job, text: input.text, image: image, question: question, language: language, target: target)) }
+            catch is CancellationError { return } catch { state = .failed(error.localizedDescription) }
+            if let i = entries.firstIndex(where: { $0.id == e.id }) { entries[i].state = state }
+            tasks[e.id] = nil
+        }
+        return e.id
+    }
+    func see(_ id: UUID) { if let i = entries.firstIndex(where: { $0.id == id }), !entries[i].seen, !entries[i].isRunning { entries[i].seen = true } }
+    func cancel(_ id: UUID) { tasks[id]?.cancel(); tasks[id] = nil; entries.removeAll { $0.id == id } }
+}
+
+extension StudyModel {
+    private var language: String { UserDefaults.standard.string(forKey: "ia.language") ?? "es" }
+
+    struct Draft: Identifiable, Equatable { let id = UUID(); var front: String; var back: String; var page: UUID; var keep = true }
+
+    /// Prepara tarjetas para revisarlas antes de guardarlas.
+    func draftCards(doc: UUID, pages: Set<UUID>?, count: Int) {
+        guard working[doc] == nil else { return }
+        working[doc] = "Preparando tarjetas…"
+        failures[doc] = nil
+        Task {
+            defer { working[doc] = nil }
+            do {
+                let s = await Self.sources([doc], pages: pages)
+                guard !s.isEmpty else { throw Assistant.Failure(errorDescription: "No hay texto que leer en esas páginas. Si acabas de escribir, espera unos segundos a que Scribo lo reconozca.") }
+                let a = try await Assistant.shared.ask(.tarjetas, text: Self.prompt(s, limit: 20_000), language: language, count: count)
+                drafts[doc] = (a.datos ?? []).compactMap { x in
+                    guard let f = x.pregunta, let b = x.respuesta else { return nil }
+                    return Draft(front: f, back: b, page: Self.at(s, x.pagina)?.page.page ?? s[0].page.page)
+                }
+            } catch { failures[doc] = error.localizedDescription }
+        }
+    }
+    private static func at(_ s: [Source], _ n: Int?) -> Source? { n.flatMap { s.indices.contains($0 - 1) ? s[$0 - 1] : nil } }
+
+    func acceptDrafts(doc: UUID) {
+        let new = (drafts[doc] ?? []).filter(\.keep).map { StudyCard(doc: doc, page: $0.page, content: .text(front: $0.front, back: $0.back)) }
+        update { $0.cards += new }
+        drafts[doc] = nil
+    }
+
+    // MARK: Exámenes
+
+    func change(_ id: UUID, _ body: (inout Exam) -> Void) { update { d in if let i = d.exams.firstIndex(where: { $0.id == id }) { body(&d.exams[i]) } } }
+    func exam(_ id: UUID) -> Exam? { data.exams.first { $0.id == id } }
+
+    /// Redacta las preguntas a partir de los apuntes. Tarda un par de minutos y no bloquea la app.
+    func prepare(_ id: UUID, topics: String, count: Int) {
+        guard let e = exam(id), working[id] == nil else { return }
+        working[id] = "Preparando el simulacro…"
+        failures[id] = nil
+        Task {
+            defer { working[id] = nil }
+            do {
+                var s = await Self.sources(e.docs)
+                if !topics.isEmpty {
+                    let entries = s.map { SubjectSearch.Entry(ref: $0.page, text: $0.text) }
+                    let best = SubjectSearch.rank(topics, in: entries, limit: 25).map(\.ref)
+                    guard !best.isEmpty else { throw Assistant.Failure(errorDescription: "No encuentro esos temas en los cuadernos elegidos.") }
+                    s = s.filter { best.contains($0.page) }
+                }
+                guard !s.isEmpty else { throw Assistant.Failure(errorDescription: "Esos cuadernos no tienen texto reconocido todavía.") }
+                let a = try await Assistant.shared.ask(.examen, text: Self.prompt(s, limit: 13_500), question: topics.isEmpty ? "" : "Céntrate en: " + topics, language: language, count: count)
+                let q = (a.datos ?? []).compactMap { x -> ExamQuestion? in
+                    guard let p = x.enunciado, let r = x.solucion else { return nil }
+                    return ExamQuestion(prompt: p, solution: r, topic: x.tema ?? "", points: x.puntos ?? 1, source: Self.at(s, x.pagina)?.page)
+                }
+                guard !q.isEmpty else { throw Assistant.Failure(errorDescription: "La IA no ha preparado ninguna pregunta. Prueba otra vez.") }
+                change(id) { $0.questions = q; $0.started = nil; $0.finished = nil; $0.notebook = nil }
+            } catch { failures[id] = error.localizedDescription }
+        }
+    }
+
+    /// Crea el cuaderno del simulacro, con una página por pregunta, y pone el reloj en marcha.
+    func start(_ id: UUID) -> UUID? {
+        guard var e = exam(id), !e.questions.isEmpty else { return nil }
+        let library = LibraryModel.shared, size = PaperSize.a4.size
+        var doc = NotebookDocument(title: "Simulacro: " + e.title)
+        doc.folderID = e.docs.first.flatMap { library.documents[$0]?.folderID }
+        doc.pages = []
+        var contents: [(UUID, PageContent)] = []
+        for (i, q) in e.questions.enumerated() {
+            let page = PageInfo(size: size, template: PageTemplate(kind: .grid, spacing: 18))
+            let t = TextContent(text: "\(i + 1). \(q.prompt)  (\(Expression.format(q.points)) p.)", size: 14, bold: true), w = size.width - 72, h = TextStyle.height(t, width: w)
+            contents.append((page.id, PageContent(elements: [PageElement(center: CGPoint(x: size.width / 2, y: 28 + h / 2), size: CGSize(width: w, height: h), locked: true, kind: .text(t))])))
+            doc.pages.append(page)
+            e.questions[i].sheet = page.id
+        }
+        do {
+            for (p, c) in contents { try library.store.savePage(c, doc: doc.id, page: p) }
+            try library.store.saveDocument(doc)
+        } catch { library.message = error.localizedDescription; return nil }
+        library.adopt(doc)
+        e.notebook = doc.id
+        e.started = Date()
+        e.finished = nil
+        for i in e.questions.indices { e.questions[i].score = nil; e.questions[i].feedback = nil }
+        change(id) { $0 = e }
+        return doc.id
+    }
+
+    /// Corrige las preguntas que falten; si se corta, se puede retomar.
+    func mark(_ id: UUID) {
+        guard let e = exam(id), let nb = e.notebook, working[id] == nil else { return }
+        working[id] = "Corrigiendo…"
+        failures[id] = nil
+        Task {
+            defer { working[id] = nil }
+            let library = LibraryModel.shared
+            library.flushAll()
+            guard let doc = library.documents[nb] else { failures[id] = "El cuaderno del simulacro ya no está."; return }
+            let loader = AssetLoader(doc: nb, store: library.store), sheets = Set(e.questions.compactMap(\.sheet))
+            for (n, q) in e.questions.enumerated() where q.score == nil {
+                working[id] = "Corrigiendo la pregunta \(n + 1) de \(e.questions.count)…"
+                do {
+                    guard let first = doc.pages.firstIndex(where: { $0.id == q.sheet }) else { throw Assistant.Failure(errorDescription: "Falta la página de la pregunta \(n + 1). Ponle tú la nota.") }
+                    // Las páginas añadidas detrás son continuación de la respuesta.
+                    let extra = doc.pages[(first + 1)...].prefix { !sheets.contains($0.id) }.prefix(2)
+                    let pages = [doc.pages[first]] + Array(extra)
+                    let image = try await Task.detached(priority: .userInitiated) { () throws -> UIImage? in
+                        let states = try pages.map { ($0, try PDFService.load($0, loader)) }
+                        guard states.contains(where: { !$0.1.drawing.strokes.isEmpty || $0.1.elements.contains { !$0.locked } }) else { return nil }
+                        return UIImage.stacked(states.map { PageRenderer.image($0.0, $0.1, loader, scale: 2) })
+                    }.value
+                    guard let image else { change(id) { $0.questions[n].score = 0; $0.questions[n].feedback = "En blanco." }; continue }
+                    let a = try await Assistant.shared.ask(.calificar, text: "Pregunta: \(q.prompt)\n\nSolución de referencia: \(q.solution)", image: image.jpegForAssistant(side: 2000), language: language)
+                    guard let r = a.datos?.first, let score = r.nota else { throw Assistant.Failure(errorDescription: "La IA no ha puesto nota.") }
+                    change(id) { x in if x.questions.indices.contains(n) { x.questions[n].score = score; x.questions[n].feedback = r.comentario } }
+                } catch { failures[id] = error.localizedDescription; return }
+            }
+        }
+    }
+}
+
+extension UIImage {
+    /// Fondo blanco y tamaño contenido: la tinta suelta es transparente y el modelo no la vería.
+    func jpegForAssistant(side: CGFloat = 1600) -> Data? {
+        let k = min(1, side / max(size.width * scale, size.height * scale, 1)), s = CGSize(width: max(1, size.width * scale * k), height: max(1, size.height * scale * k))
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = 1
+        f.opaque = true
+        return UIGraphicsImageRenderer(size: CGSize(width: s.width + 40, height: s.height + 40), format: f).image { c in
+            UIColor.white.setFill()
+            c.fill(CGRect(x: 0, y: 0, width: s.width + 40, height: s.height + 40))
+            draw(in: CGRect(origin: CGPoint(x: 20, y: 20), size: s))
+        }.jpegData(compressionQuality: 0.9)
+    }
+
+    static func stacked(_ images: [UIImage]) -> UIImage? {
+        guard let first = images.first else { return nil }
+        if images.count == 1 { return first }
+        let size = CGSize(width: images.map(\.size.width).max()!, height: images.reduce(0) { $0 + $1.size.height })
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = first.scale
+        return UIGraphicsImageRenderer(size: size, format: f).image { _ in
+            var y: CGFloat = 0
+            for i in images { i.draw(at: CGPoint(x: 0, y: y)); y += i.size.height }
+        }
+    }
+}

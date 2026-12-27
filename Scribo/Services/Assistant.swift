@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import UIKit
 
@@ -6,13 +7,20 @@ final class Assistant: ObservableObject {
     static let shared = Assistant()
 
     enum Job: String, CaseIterable, Identifiable {
-        case explicar, pista, revisar, resumir, preguntar, definir, traducir, corregir, formula, codigo, cronologia, mapa
+        case explicar, pista, revisar, resolver, resumir, preguntar, definir, traducir, corregir, formula, codigo, cronologia, mapa
+        // Con pantalla propia en Estudiar.
+        case asignatura, tarjetas, examen, calificar
         var id: String { rawValue }
         var name: String {
             switch self {
             case .explicar: return "Explicar"
             case .pista: return "Dame una pista"
             case .revisar: return "Buscar errores"
+            case .resolver: return "Resolver paso a paso"
+            case .asignatura: return "Preguntar a los apuntes"
+            case .tarjetas: return "Crear tarjetas"
+            case .examen: return "Preparar examen"
+            case .calificar: return "Corregir examen"
             case .resumir: return "Resumir"
             case .preguntar: return "Preguntar"
             case .definir: return "Definir"
@@ -29,6 +37,10 @@ final class Assistant: ObservableObject {
             case .explicar: return "lightbulb"
             case .pista: return "questionmark.bubble"
             case .revisar: return "checkmark.magnifyingglass"
+            case .resolver: return "list.number"
+            case .asignatura: return "books.vertical"
+            case .tarjetas: return "rectangle.on.rectangle.angled"
+            case .examen, .calificar: return "checklist"
             case .resumir: return "text.append"
             case .preguntar: return "bubble.left.and.text.bubble.right"
             case .definir: return "character.book.closed"
@@ -44,8 +56,14 @@ final class Assistant: ObservableObject {
 
     struct Failure: LocalizedError { var errorDescription: String? }
     private struct Bad: Decodable { var error: String }
-    struct Answer: Decodable { var texto: String; var lenguaje: String?; var cortado: Bool? }
-    struct Progress: Decodable { var estado: String; var progreso: Double?; var texto: String?; var error: String? }
+    struct Answer: Decodable { var texto: String; var lenguaje: String?; var cortado: Bool?; var datos: [Item]? }
+    /// Tarjeta, pregunta de examen o corrección, según el encargo.
+    struct Item: Decodable, Equatable {
+        var pregunta: String?, respuesta: String?, pagina: Int?
+        var enunciado: String?, solucion: String?, tema: String?, puntos: Double?
+        var nota: Double?, comentario: String?
+    }
+    struct Progress: Decodable { var estado: String; var progreso: Double?; var texto: String?; var error: String?; var respuesta: Answer? }
 
     // Aparte de las preferencias: no deben viajar en ninguna copia.
     @Published var address: String { didSet { UserDefaults.standard.set(address, forKey: "ia.address") } }
@@ -59,8 +77,8 @@ final class Assistant: ObservableObject {
         code = UserDefaults.standard.string(forKey: "ia.code") ?? ""
         if let session { self.session = session } else {
             let c = URLSessionConfiguration.ephemeral
-            c.timeoutIntervalForRequest = 420
-            c.timeoutIntervalForResource = 3600
+            c.timeoutIntervalForRequest = 60
+            c.timeoutIntervalForResource = 7200
             self.session = URLSession(configuration: c)
         }
     }
@@ -113,23 +131,36 @@ final class Assistant: ObservableObject {
         }
     }
 
-    func ask(_ job: Job, text: String, image: Data?, question: String = "", language: String = "es", target: String = "en") async throws -> Answer {
-        var r = try request("preguntar")
+    /// La respuesta se prepara en el PC aunque se cambie de app o se corte la red: aquí solo se recoge.
+    func ask(_ job: Job, text: String, image: Data? = nil, question: String = "", language: String = "es", target: String = "en", count: Int = 8) async throws -> Answer {
+        var r = try request("encargar")
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        var body: [String: String] = ["tarea": job.rawValue, "texto": text, "pregunta": question, "idioma": language, "destino": target]
+        var body: [String: String] = ["tarea": job.rawValue, "texto": text, "pregunta": question, "idioma": language, "destino": target, "cantidad": String(count)]
         if let image { body["imagen"] = image.base64EncodedString() }
         r.httpBody = try JSONEncoder().encode(body)
         let ready = r
-        return try await reach {
+        let id = try await reach {
             let (d, h) = try await session.data(for: ready)
-            return try decode(Answer.self, d, h)
+            return try decode(Started.self, d, h).trabajo
+        }
+        do {
+            let p = try await wait(id, every: 0.6) { _ in }
+            guard let a = p.respuesta else { throw Failure(errorDescription: "El PC ha dado una respuesta que no entiendo.") }
+            return a
+        } catch is CancellationError {
+            // Que el PC deje de trabajar en algo que ya no interesa.
+            if var c = try? request("cancelar/" + id) {
+                c.httpMethod = "POST"
+                c.httpBody = Data("{}".utf8)
+                session.dataTask(with: c).resume()
+            }
+            throw CancellationError()
         }
     }
 
     /// Envía la grabación y espera el resultado. La transcripción sigue en el PC aunque se corte la conexión.
     func transcribe(_ file: URL, progress: @escaping @MainActor (Double) -> Void) async throws -> String {
-        struct Started: Decodable { var trabajo: String }
         var r = try request("transcribir")
         r.httpMethod = "POST"
         r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
@@ -138,24 +169,80 @@ final class Assistant: ObservableObject {
             let (d, h) = try await session.upload(for: ready, fromFile: file)
             return try decode(Started.self, d, h).trabajo
         }
-        var lost = 0
+        return try await wait(id, every: 2, progress: progress).texto ?? ""
+    }
+
+    private struct Started: Decodable { var trabajo: String }
+
+    private func wait(_ id: String, every seconds: Double, progress: @escaping @MainActor (Double) -> Void) async throws -> Progress {
+        var failures = 0
         while true {
-            try await Task.sleep(nanoseconds: 2_000_000_000)
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            var poll = try request("trabajo/" + id)
+            poll.timeoutInterval = 15
+            let ready = poll
             do {
-                let poll = try request("trabajo/" + id)
-                let p: Progress = try await reach {
-                    let (d, h) = try await session.data(for: poll)
-                    return try decode(Progress.self, d, h)
-                }
-                lost = 0
-                if p.estado == "listo" { return p.texto ?? "" }
-                if p.estado == "error" { throw Failure(errorDescription: p.error ?? "No se ha podido transcribir.") }
+                let (d, h) = try await session.data(for: ready)
+                let p = try decode(Progress.self, d, h)
+                failures = 0
+                if p.estado == "listo" { return p }
+                if p.estado == "error" { throw Failure(errorDescription: p.error ?? "El PC no ha podido terminar.") }
                 await progress(p.progreso ?? 0)
-            } catch let e as Failure where e.errorDescription?.hasPrefix("No llego") == true {
-                // Un corte breve de red no pierde el trabajo.
-                lost += 1
-                if lost > 15 { throw e }
+            } catch let e as URLError {
+                if e.code == .cancelled || Task.isCancelled { throw CancellationError() }
+                // Un corte breve o cambiar de app no pierde el trabajo. Se cuentan intentos, no tiempo: con la app suspendida no corre.
+                failures += 1
+                if failures > 30 { return try await reach { throw e } }
+                try await Task.sleep(nanoseconds: 2_000_000_000)
             }
         }
+    }
+
+    // MARK: Copias en el PC
+
+    struct Copy: Decodable, Identifiable, Hashable { var nombre: String; var bytes: Int; var id: String { nombre } }
+    struct Saved: Decodable { var nombre: String; var cuadernos: Int }
+
+    func copies() async throws -> [Copy] {
+        struct List: Decodable { var copias: [Copy] }
+        var r = try request("copias")
+        r.timeoutInterval = 12
+        let ready = r
+        return try await reach { let (d, h) = try await session.data(for: ready); return try decode(List.self, d, h).copias }
+    }
+
+    /// El PC comprueba la huella y que el ZIP se abre antes de darla por buena.
+    func upload(_ zip: URL, cellular: Bool) async throws -> Saved {
+        var r = try request("copia")
+        r.httpMethod = "POST"
+        r.allowsExpensiveNetworkAccess = cellular
+        r.timeoutInterval = 300
+        r.setValue("application/zip", forHTTPHeaderField: "Content-Type")
+        r.setValue(try await Task.detached(priority: .utility) { try Self.sha256(zip) }.value, forHTTPHeaderField: "X-Huella")
+        let ready = r
+        return try await reach { let (d, h) = try await session.upload(for: ready, fromFile: zip); return try decode(Saved.self, d, h) }
+    }
+
+    func download(_ c: Copy) async throws -> URL {
+        let r = try request("copia/" + c.nombre)
+        return try await reach {
+            let (tmp, h) = try await session.download(for: r)
+            guard (h as? HTTPURLResponse)?.statusCode == 200 else { throw Failure(errorDescription: "Esa copia ya no está en el PC.") }
+            let out = try URL.temporary(named: c.nombre)
+            try FileManager.default.moveItem(at: tmp, to: out)
+            return out
+        }
+    }
+
+    static func sha256(_ url: URL) throws -> String {
+        let f = try FileHandle(forReadingFrom: url)
+        defer { try? f.close() }
+        var h = SHA256()
+        while try autoreleasepool(invoking: { () throws -> Bool in
+            guard let d = try f.read(upToCount: 1 << 20), !d.isEmpty else { return false }
+            h.update(data: d)
+            return true
+        }) {}
+        return h.finalize().map { String(format: "%02x", $0) }.joined()
     }
 }

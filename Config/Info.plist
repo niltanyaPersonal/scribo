@@ -16,6 +16,7 @@
 	<key>LSRequiresIPhoneOS</key><true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key><false/>
 	<key>NSMicrophoneUsageDescription</key><string>Para grabar tus clases dentro del cuaderno. El audio se queda en el iPad salvo que pidas transcribirlo en tu PC.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key><string>Para mostrarte tus clases, entregas y exámenes junto a tus apuntes. Scribo solo los lee.</string>
 	<key>UIBackgroundModes</key><array><string>audio</string></array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
