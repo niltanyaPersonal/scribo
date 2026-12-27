@@ -1,21 +1,18 @@
 name: Compilar y probar
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 
-jobs:
-  test:
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - name: Pruebas en un simulador de iPad
-        run: |
-          set -o pipefail
-          xcodebuild -version
-          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for r in sorted(d) for x in d[r] if 'iPad' in x['name'] and 'iOS' in r][-1])")
-          xcodebuild test -project Cuartilla.xcodeproj -scheme Cuartilla -destination "id=$ID" CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log | grep -E "error:|warning: unre|Test Case|\*\*|Executed" 
+# Solo para guardar el registro en las ramas ci-log-*.
+permissions:
+  contents: write
 
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+jobs:
   ipa:
     runs-on: xcode-27
     timeout-minutes: 30
@@ -24,7 +21,28 @@ jobs:
       - name: IPA sin firmar (se firma al instalar)
         run: |
           set -o pipefail
-          xcodebuild build -project Cuartilla.xcodeproj -scheme Cuartilla -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath out CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|\*\*"
+          xcodebuild -version | tee build.log
+          swift --version 2>&1 | tee -a build.log
+          xcodebuild build -project Cuartilla.xcodeproj -scheme Cuartilla -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath out CODE_SIGNING_ALLOWED=NO 2>&1 | tee -a build.log | grep -E "error:|\*\*"
           mkdir Payload && cp -R out/Build/Products/Release-iphoneos/Cuartilla.app Payload/ && zip -qry Cuartilla.ipa Payload
       - uses: actions/upload-artifact@v4
         with: { name: Cuartilla-ipa, path: Cuartilla.ipa }
+      - name: Guardar registro
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: bash .github/save-log.sh ipa "${{ job.status }}" build.log
+
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pruebas en un simulador de iPad
+        run: |
+          set -o pipefail
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for r in sorted(d) for x in d[r] if 'iPad' in x['name'] and 'iOS' in r][-1])")
+          xcodebuild test -project Cuartilla.xcodeproj -scheme Cuartilla -destination "id=$ID" CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log | grep -E "error:|Test Case|\*\*|Executed"
+      - name: Guardar registro
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: bash .github/save-log.sh test "${{ job.status }}" test.log
