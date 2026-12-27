@@ -43,7 +43,7 @@ final class EditorTests: XCTestCase {
     private func wave(_ y: CGFloat, _ kind: InkKind, x: ClosedRange<CGFloat> = 90...480) -> PKStroke {
         let style = kind.defaultStyle
         let pts = (0...80).map { i -> PKStrokePoint in
-            let t = CGFloat(i) / 80, w = style.width * (0.7 + 0.5 * abs(sin(t * 12)))
+            let t = CGFloat(i) / 80, w = PKStroke.invisibleSize(kind.type) + style.width * (0.7 + 0.5 * abs(sin(t * 12)))
             return PKStrokePoint(location: CGPoint(x: x.lowerBound + (x.upperBound - x.lowerBound) * t, y: y + sin(t * 25) * 8), timeOffset: Double(i) * 0.01,
                                  size: CGSize(width: w, height: w), opacity: 1, force: 1, azimuth: 0.5, altitude: 1)
         }

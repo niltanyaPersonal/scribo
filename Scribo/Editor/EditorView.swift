@@ -12,7 +12,9 @@ struct EditorLoader: View {
     @State private var busy = false
 
     var body: some View {
-        Group {
+        // Con un Group vacío, SwiftUI no llama a onAppear y el cuaderno no se abriría nunca.
+        ZStack {
+            Color(.systemBackground).ignoresSafeArea()
             if let model {
                 EditorView(model: model, session: model.session, close: close)
             } else if library.documents[id] == nil {

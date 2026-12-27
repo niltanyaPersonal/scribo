@@ -30,20 +30,27 @@ final class InkTests: XCTestCase {
         })
         try s.savePage(PageContent(drawing: drawing.dataRepresentation()), doc: doc.id, page: doc.pages[0].id)
         let back = try PKDrawing.decode(s.loadPage(doc.id, doc.pages[0].id).drawing)
-        XCTAssertEqual(back.strokes.map(\.ink.inkType), InkKind.allCases.map(\.type))
+        XCTAssertEqual(back.strokes.count, drawing.strokes.count)
+        // PencilKit guarda la línea uniforme como .pen; lo que importa es que se vea igual.
+        for (a, b) in zip(drawing.strokes, back.strokes) {
+            let area = CGRect(x: 100, y: a.renderBounds.midY - 10, width: 20, height: 20)
+            let was = darkness(PKDrawing(strokes: [a]).render(area, scale: 2))
+            XCTAssertGreaterThan(was, 0)
+            XCTAssertEqual(darkness(PKDrawing(strokes: [b]).render(area, scale: 2)), was, accuracy: 0.05, a.ink.inkType.rawValue)
+        }
         XCTAssertEqual(back.bounds.width, drawing.bounds.width, accuracy: 0.5)
     }
 
-    /// Datos sobre las tintas del sistema para elegir grosores que se vean.
-    func testInkDiagnostics() throws {
+    /// Afinar muchas veces nunca borra la tinta de la vista.
+    func testThinningNeverHidesInk() {
         for k in InkKind.allCases {
-            let t = k.type, tool = k.defaultStyle.tool(k)
-            print("DIAG \(k.rawValue) rango=\(t.validWidthRange) defecto=\(t.defaultWidth) herramienta=\(tool.inkType.rawValue) ancho=\(tool.width) PKInk=\(PKInk(t, color: .black).inkType.rawValue)")
-            for w: CGFloat in [1, 1.6, 2, 2.5, 3, 4, 6] {
-                let pts = (0...20).map { PKStrokePoint(location: CGPoint(x: 10 + CGFloat($0) * 4, y: 20), timeOffset: Double($0) * 0.01, size: CGSize(width: w, height: w), opacity: 1, force: 1, azimuth: 0, altitude: 1) }
-                let d = PKDrawing(strokes: [PKStroke(ink: PKInk(t, color: .black), path: PKStrokePath(controlPoints: pts, creationDate: Date()))])
-                print("DIAG   punto \(w): alto visible \(d.bounds.height), oscuridad \(darkness(d.render(CGRect(x: 40, y: 10, width: 20, height: 20), scale: 2)))")
-            }
+            var line = stroke(CGPoint(x: 10, y: 20), CGPoint(x: 90, y: 20), k)
+            let area = CGRect(x: 40, y: 10, width: 20, height: 20)
+            let before = darkness(PKDrawing(strokes: [line]).render(area, scale: 2))
+            for _ in 0..<8 { line = line.thickened(0.8) }
+            let after = darkness(PKDrawing(strokes: [line]).render(area, scale: 2))
+            XCTAssertGreaterThan(after, 0, "\(k.name) desaparece al afinarlo")
+            XCTAssertLessThan(after, before, k.name)
         }
     }
 

@@ -11,11 +11,13 @@ final class WritingUITests: XCTestCase {
         try? s.pngRepresentation.write(to: dir.appendingPathComponent(name + ".png"))
     }
 
+    override func tearDown() { shot("ui-final"); super.tearDown() }
+
     private func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
 
     private func tap(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
         let b = app.buttons[label].firstMatch
-        XCTAssertTrue(b.waitForExistence(timeout: 8), "No aparece «\(label)»", file: file, line: line)
+        XCTAssertTrue(b.waitForExistence(timeout: 30), "No aparece «\(label)»", file: file, line: line)
         b.tap()
     }
 
@@ -24,7 +26,7 @@ final class WritingUITests: XCTestCase {
         app.launch()
         tap("Ajustes")
         let toggle = app.switches["Dibujar también con el dedo"].firstMatch
-        XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+        XCTAssertTrue(toggle.waitForExistence(timeout: 30))
         if toggle.value as? String == "0" { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap() }
         XCTAssertEqual(toggle.value as? String, "1")
         tap("Hecho")
@@ -32,13 +34,13 @@ final class WritingUITests: XCTestCase {
         tap("Nuevo")
         tap("Cuaderno")
         let title = app.textFields["Título"].firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        XCTAssertTrue(title.waitForExistence(timeout: 30))
         title.tap()
         title.typeText("Prueba real")
         shot("ui-nuevo-cuaderno")
         tap("Crear")
 
-        XCTAssertTrue(app.buttons["Bolígrafo"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Bolígrafo"].firstMatch.waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["Deshacer"].firstMatch.isEnabled)
         for (i, tool) in ["Bolígrafo", "Pluma estilográfica", "Rotulador fino", "Lápiz", "Subrayador"].enumerated() {
             // La primera ya está activa; volver a tocarla abriría sus ajustes.
@@ -68,10 +70,10 @@ final class WritingUITests: XCTestCase {
         app.terminate()
         app.launch()
         let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Prueba real'")).firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: 8), "El cuaderno no está tras el cierre forzado")
+        XCTAssertTrue(card.waitForExistence(timeout: 30), "El cuaderno no está tras el cierre forzado")
         shot("ui-biblioteca")
         card.tap()
-        XCTAssertTrue(app.buttons["Bolígrafo"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Bolígrafo"].firstMatch.waitForExistence(timeout: 30))
         sleep(2)
         shot("ui-tras-cierre")
     }

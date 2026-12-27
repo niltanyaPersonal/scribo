@@ -49,9 +49,12 @@ enum InkKind: String, Codable, CaseIterable, Identifiable {
 
     var widthRange: ClosedRange<CGFloat> {
         switch self {
-        case .highlighter: return 4...40
-        case .pencil: return 1...16
-        default: return 0.5...16
+        // Dentro de lo que admite cada tinta: fuera de ahí el control no tendría efecto.
+        case .ballpoint: return 0.5...4
+        case .fountain: return 1.5...14
+        case .felt: return 0.9...16
+        case .pencil: return 2.4...16
+        case .highlighter: return 7.5...40
         }
     }
 
@@ -110,10 +113,21 @@ extension PKStroke {
         return copy
     }
 
+    /// PencilKit no pinta nada por debajo de este tamaño de punto en las tintas de línea limpia.
+    static func invisibleSize(_ type: PKInkingTool.InkType) -> CGFloat {
+        switch type {
+        case .pen, .monoline, .fountainPen: return 2
+        default: return 0
+        }
+    }
+
     func thickened(_ k: CGFloat) -> PKStroke {
+        // Se escala solo la parte visible: si no, afinar un trazo lo haría desaparecer.
+        let base = PKStroke.invisibleSize(ink.inkType)
+        func scaled(_ v: CGFloat) -> CGFloat { v <= base ? v : base + max(0.2, (v - base) * k) }
         let points = path.map { p in
             PKStrokePoint(location: p.location, timeOffset: p.timeOffset,
-                          size: CGSize(width: p.size.width * k, height: p.size.height * k),
+                          size: CGSize(width: scaled(p.size.width), height: scaled(p.size.height)),
                           opacity: p.opacity, force: p.force, azimuth: p.azimuth, altitude: p.altitude)
         }
         var copy = self
@@ -125,7 +139,7 @@ extension PKStroke {
     static func outline(_ points: [CGPoint], like stroke: PKStroke) -> PKStroke {
         let n = CGFloat(max(1, stroke.path.count))
         let sum = stroke.path.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.size.width, y: $0.y + $1.size.height) }
-        let side = max(0.5, max(sum.x, sum.y) / n)
+        let side = max(PKStroke.invisibleSize(stroke.ink.inkType) + 0.3, max(sum.x, sum.y) / n)
         let opacity = stroke.path.reduce(CGFloat(0)) { $0 + $1.opacity } / n
         let controls = points.enumerated().map { i, p in
             PKStrokePoint(location: p, timeOffset: Double(i) * 0.002, size: CGSize(width: side, height: side),
