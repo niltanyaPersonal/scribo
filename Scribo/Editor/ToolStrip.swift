@@ -180,6 +180,8 @@ struct SelectionBar: View {
     @ObservedObject var model: EditorModel
     let info: EditorModel.SelectionInfo
     let crop: (UUID) -> Void
+    let edit: (UUID, SmartContent) -> Void
+    let assist: () -> Void
     @EnvironmentObject private var library: LibraryModel
     @EnvironmentObject private var prefs: PreferencesStore
     @State private var converting = false
@@ -201,6 +203,8 @@ struct SelectionBar: View {
                 if info.locked {
                     item("Desbloquear", "lock.open") { c?.toggleLock() }
                 } else {
+                    item("Asistente", "sparkles", assist)
+                    if info.smart { item("Editar", "slider.horizontal.3") { if let s = c?.selectedSmart { edit(s.id, s.content) } } }
                     item("Copiar", "doc.on.doc") { c?.copySelection() }
                     item("Cortar", "scissors") { c?.copySelection(cut: true) }
                     item("Duplicar", "plus.square.on.square") { c?.duplicateSelection() }
@@ -213,7 +217,7 @@ struct SelectionBar: View {
                             }
                         } label: { icon("Color", "paintpalette") }
                     }
-                    if info.hasInk || (info.hasElements && !info.image && !info.text && !info.group) {
+                    if info.hasInk || (info.hasElements && !info.image && !info.text && !info.group && !info.smart) {
                         item("Más fino", "minus") { c?.thickenSelection(1 / 1.25) }
                         item("Más grueso", "plus") { c?.thickenSelection(1.25) }
                     }
@@ -222,6 +226,7 @@ struct SelectionBar: View {
                             item("Convertir en texto", "text.viewfinder") { converting = true; Task { await c?.convertSelectionToText(); converting = false } }
                         }
                     }
+                    if info.hasInk { item("Enderezar diagrama", "square.on.square.squareshape.controlhandles") { c?.tidyDiagram() } }
                     if info.group { item("Desagrupar", "rectangle.3.group.bubble") { c?.ungroupSelection() } }
                     else if info.count > 1 { item("Agrupar", "rectangle.3.group") { c?.groupSelection() } }
                     Menu {

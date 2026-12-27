@@ -45,6 +45,7 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                 }
                 recognition
+                AssistantSettings()
                 backup
                 cloud
             }
@@ -114,6 +115,30 @@ struct SettingsView: View {
             }
         } header: { Text("Sincronización (opcional)") } footer: {
             Text("Guarda cada cuaderno en la carpeta que elijas al abrir y cerrar la app. Si dos dispositivos cambian el mismo cuaderno, se conservan ambas versiones.")
+        }
+    }
+}
+
+private struct AssistantSettings: View {
+    @ObservedObject private var ai = Assistant.shared
+    @State private var status: String?
+    @State private var checking = false
+
+    var body: some View {
+        Section {
+            TextField("Dirección del PC", text: $ai.address).plainTyping()
+            TextField("Código", text: $ai.code).plainTyping()
+            Button(checking ? "Comprobando…" : "Comprobar conexión") {
+                checking = true
+                Task {
+                    do { status = "Conectado. Modelo: " + (try await ai.check()) } catch { status = error.localizedDescription }
+                    checking = false
+                }
+            }
+            .disabled(checking || !ai.isConfigured)
+            if let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
+        } header: { Text("IA en tu PC (opcional)") } footer: {
+            Text("Lo que envíes al asistente va solo a tu ordenador por Tailscale; no pasa por ningún servicio de IA de internet. La dirección y el código aparecen en el PC al abrir la IA de Scribo.")
         }
     }
 }

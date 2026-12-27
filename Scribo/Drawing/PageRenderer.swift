@@ -150,6 +150,11 @@ enum PageRenderer {
             ctx.setLineCap(.round)
             ctx.setLineJoin(.round)
             ctx.strokePath()
+        case .smart(let s):
+            guard s.natural.width > 0, s.natural.height > 0 else { return }
+            let k = e.size.width / s.natural.width
+            ctx.scaleBy(x: k, y: k)
+            SmartRenderer.draw(s, in: ctx, scale: scale * k)
         case .group(let g):
             guard g.naturalSize.width > 0, g.naturalSize.height > 0 else { return }
             let k = e.size.width / g.naturalSize.width

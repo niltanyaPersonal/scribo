@@ -178,6 +178,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BDAB833A3FC1C33D259AFB68,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -202,6 +203,9 @@
 			);
 			fileSystemSynchronizedGroups = (
 				9A1F1B3DA40582BE99A26CB1,
+			);
+			packageProductDependencies = (
+				7E676E9E663BEB40FD133F5E,
 			);
 			name = Scribo;
 			productName = Scribo;
@@ -257,6 +261,8 @@
 			fileSystemSynchronizedGroups = (
 				15FE80968C4BEA12DAD37262,
 			);
+			packageProductDependencies = (
+			);
 			name = ScriboTests;
 			productName = ScriboTests;
 			productReference = FF9BD12986D4FC7E7F7EA9AD;
@@ -311,10 +317,29 @@
 			fileSystemSynchronizedGroups = (
 				479996E74D280851B08CE423,
 			);
+			packageProductDependencies = (
+			);
 			name = ScriboUITests;
 			productName = ScriboUITests;
 			productReference = BFDAA8D756560C46EAA62866;
 			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		D2FF9144020E00175685E86F = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/mgriebling/SwiftMath.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.8.1;
+			};
+		};
+		7E676E9E663BEB40FD133F5E = {
+			isa = XCSwiftPackageProductDependency;
+			package = D2FF9144020E00175685E86F;
+			productName = SwiftMath;
+		};
+		BDAB833A3FC1C33D259AFB68 = {
+			isa = PBXBuildFile;
+			productRef = 7E676E9E663BEB40FD133F5E;
 		};
 		CAF9B6B99962BF5C22648242 = {
 			isa = PBXFileReference;
@@ -397,6 +422,9 @@
 				Base,
 			);
 			mainGroup = FAD58DE7366495DB4650CFEF;
+			packageReferences = (
+				D2FF9144020E00175685E86F,
+			);
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 86024CAD1E83101D97359D73;

@@ -122,6 +122,94 @@ final class EditorTests: XCTestCase {
         finish(m, id)
     }
 
+    /// Cada objeto de estudio se inserta, se ve, se guarda y se puede volver a editar.
+    func testSmartObjects() async throws {
+        let (m, c, id) = try await open()
+        let page = m.session.document.pages[0].id
+        var g = GraphContent()
+        g.functions = [.init(text: "sen(x)", color: GraphContent.palette[0]), .init(text: "1/x", color: GraphContent.palette[1])]
+        let code = "def media(notas):\n    # Nota final\n    total = sum(notas)\n    return total / len(notas)"
+        let all: [(SmartContent.Kind, CGPoint)] = [
+            (.graph(g.normalized()), CGPoint(x: 150, y: 190)),
+            (.code(CodeContent(text: code)), CGPoint(x: 430, y: 170)),
+            (.formula(FormulaContent(latex: "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}")), CGPoint(x: 430, y: 300)),
+            (.timeline(OutlineContent(title: "Segle XX", text: "1931: Es proclama la República\n1936: Comença la Guerra Civil\n1975: Mor Franco")), CGPoint(x: 160, y: 450)),
+            (.map(OutlineContent(text: "Célula\n  Núcleo\n    ADN\n  Citoplasma\n    Ribosomas\n    Mitocondrias\n  Membrana")), CGPoint(x: 420, y: 480)),
+        ]
+        XCTAssertTrue(SmartRenderer.isValid(latex: "\\frac{1}{2}"))
+        XCTAssertFalse(SmartRenderer.isValid(latex: "\\frac{1}{"))
+        for (k, p) in all {
+            let made = SmartRenderer.make(k)
+            XCTAssertGreaterThan(made.natural.width, 20)
+            c.insertSmart(made, on: page, below: CGRect(x: p.x - 130, y: p.y - 110, width: 1, height: 1))
+            await wait(0.1)
+        }
+        XCTAssertEqual(m.session.state(page).elements.count, 5)
+        // Editar conserva la escala.
+        let (eid, content) = try XCTUnwrap(c.selectedSmart)
+        let before = try XCTUnwrap(m.session.state(page).elements.last)
+        c.updateSmart(eid, SmartRenderer.make(.map(OutlineContent(text: "Célula\n  Núcleo"))))
+        let after = try XCTUnwrap(m.session.state(page).elements.last)
+        XCTAssertEqual(after.size.width / SmartRenderer.make(.map(OutlineContent(text: "Célula\n  Núcleo"))).natural.width, before.size.width / content.natural.width, accuracy: 0.001)
+        c.undo()
+        c.setSelection(nil)
+        await wait(2.5)
+        shot("editor-estudio")
+        XCTAssertEqual(try library.store.loadPage(id, page).elements.count, 5)
+        let long = String(repeating: "Una frase de la transcripción de clase. ", count: 400)
+        c.insertPages(text: long)
+        await wait(1)
+        let texts = m.session.document.pages.dropFirst().map { m.session.state($0.id).elements.map(\.plainText).joined() }.filter { !$0.isEmpty }
+        XCTAssertGreaterThan(texts.count, 1)
+        XCTAssertEqual(texts.joined().filter { !$0.isWhitespace }, long.filter { !$0.isWhitespace }, "Se ha perdido texto al repartirlo en páginas")
+        finish(m, id)
+    }
+
+    func testStudySheetsRender() async throws {
+        let (m, _, id) = try await open()
+        show(CalculatorView(insert: { _ in }, graph: { _ in }))
+        await wait(1); shot("hoja-calculadora")
+        show(SmartEditor(kind: .graph(GraphContent().normalized()), isNew: true) { _ in })
+        await wait(1); shot("hoja-grafica")
+        show(AssistantSheet(model: m, input: AssistantInput(text: "La fotosíntesis transforma la luz en energía.", page: m.session.document.pages[0].id)))
+        await wait(1); shot("hoja-asistente")
+        show(RecordingsView(model: m, session: m.session) { _ in })
+        await wait(1); shot("hoja-grabaciones")
+        finish(m, id)
+    }
+
+    /// Las cajas torcidas quedan alineadas y el texto de dentro las acompaña.
+    func testTidyDiagram() async throws {
+        let (m, c, id) = try await open()
+        let page = m.session.document.pages[0].id
+        func line(_ p: [CGPoint]) -> PKStroke {
+            PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: p.enumerated().map {
+                PKStrokePoint(location: $1, timeOffset: Double($0) * 0.01, size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: 1) }, creationDate: Date()))
+        }
+        func box(_ x: CGFloat, _ y: CGFloat) -> PKStroke {
+            line(RecognizedShape.polygon([CGPoint(x: x, y: y), CGPoint(x: x + 120, y: y + 3), CGPoint(x: x + 118, y: y + 60), CGPoint(x: x - 2, y: y + 58)]).outline())
+        }
+        var s = PageState()
+        s.drawing = PKDrawing(strokes: [box(100, 100), box(110, 260), line((0...20).map { CGPoint(x: 165, y: 165 + CGFloat($0) * 4.5) }), line((0...5).map { CGPoint(x: 160 + CGFloat($0) * 2, y: 290) })])
+        m.session.update(page, to: s)
+        c.setSelection(Selection(page: page, strokes: [0, 1, 2, 3]))
+        c.tidyDiagram()
+        let out = m.session.state(page).drawing.strokes
+        XCTAssertEqual(out.count, 4)
+        XCTAssertEqual(out[0].renderBounds.midX, out[1].renderBounds.midX, accuracy: 1.5)
+        XCTAssertLessThan(out[3].renderBounds.midX, s.drawing.strokes[3].renderBounds.midX - 2, "El texto no ha acompañado a su caja")
+        c.setSelection(nil)
+        await wait(0.5); shot("editor-diagrama")
+        finish(m, id)
+    }
+
+    func testAssistantAddress() {
+        XCTAssertEqual(Assistant.base("Mi-PC")?.absoluteString, "http://mi-pc:11500")
+        XCTAssertEqual(Assistant.base(" http://100.64.1.2:9000/x ")?.absoluteString, "http://100.64.1.2:9000")
+        XCTAssertNil(Assistant.base("   "))
+        XCTAssertNil(Assistant.base("ftp://a"))
+    }
+
     /// Mientras se arrastra, al lienzo le faltan trazos: eso no puede llegar a guardarse.
     func testDraggingASelectionNeverLosesInk() async throws {
         let (m, c, id) = try await open()

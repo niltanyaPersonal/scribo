@@ -387,6 +387,17 @@ final class EditorViewController: UIViewController {
             strokes[strokes.count - 1] = .outline(p.shape.outline(), like: last)
             drawing = PKDrawing(strokes: strokes)
             replaced = true
+        } else if model.diagram, case .ink = model.tool, drawing.strokes.count == session.state(page).drawing.strokes.count + 1, let last = drawing.strokes.last,
+                  let shape = DiagramTidy.shape(last.visiblePoints(spacing: 3)) {
+            // Modo diagrama: cada figura se endereza al soltar el lápiz y las líneas buscan la caja más cercana.
+            var strokes = drawing.strokes
+            var final = shape
+            if case .line(let a, let b) = shape {
+                final = DiagramTidy.attach(a, b, to: strokes.dropLast().suffix(80).compactMap { DiagramTidy.shape($0.visiblePoints(spacing: 6)) }.filter(\.isClosed))
+            }
+            strokes[strokes.count - 1] = .outline(final.outline(), like: last)
+            drawing = PKDrawing(strokes: strokes)
+            replaced = true
         }
         var s = session.state(page)
         s.drawing = drawing
@@ -447,6 +458,7 @@ final class EditorViewController: UIViewController {
             case .group: info.group = true
             case .image: info.image = true
             case .text: info.text = true
+            case .smart: info.smart = true
             case .shape: break
             }
         }
@@ -464,7 +476,7 @@ final class EditorViewController: UIViewController {
             case .text: f.stretchX = true
             case .image: f.stretchX = true; f.stretchY = true
             case .shape(let c): f.stretchX = true; f.stretchY = !c.kind.isLinear
-            case .group: break
+            case .group, .smart: break
             }
         } else {
             let b = SelectionEngine.bounds(sel, state)
@@ -614,6 +626,119 @@ final class EditorViewController: UIViewController {
             let k = min(page.size.width * 0.6 / size.width, page.size.height * 0.5 / size.height)
             insert(PageElement(center: .zero, size: size * k, kind: .image(ImageContent(asset: name))), on: page.id, centered: true)
         } catch { model.notice = error.localizedDescription }
+    }
+
+    // MARK: Objetos inteligentes
+
+    /// Coloca un elemento debajo de lo seleccionado, o en el centro de lo que se ve, sin salirse de la página.
+    private func place(_ e: PageElement, on page: UUID, below area: CGRect?) {
+        guard let p = info(of: page) else { return }
+        var e = e
+        if let area {
+            let x = min(max(area.minX + e.size.width / 2, e.size.width / 2 + 8), max(p.size.width - e.size.width / 2 - 8, p.size.width / 2))
+            let y = min(area.maxY + 14 + e.size.height / 2, max(p.size.height - e.size.height / 2 - 8, p.size.height / 2))
+            e.center = CGPoint(x: x, y: y)
+        } else { e.center = visibleCenter(of: page) }
+        insert(e, on: page)
+    }
+
+    func insertSmart(_ c: SmartContent, on page: UUID? = nil, below area: CGRect? = nil) {
+        guard let id = page ?? model.currentPage?.id, let p = info(of: id) else { return }
+        // Lo que no cabe se reduce; nada se amplía.
+        let k = min(1, p.size.width * 0.9 / c.natural.width, p.size.height * 0.9 / c.natural.height)
+        place(PageElement(center: .zero, size: c.natural * k, kind: .smart(c)), on: id, below: area)
+    }
+
+    func insertText(_ text: String, on page: UUID? = nil, below area: CGRect? = nil) {
+        guard let id = page ?? model.currentPage?.id, let p = info(of: id) else { return }
+        var t = prefs.text
+        t.text = text
+        t.align = .left
+        let w = p.size.width * (text.count < 40 ? 0.45 : 0.8)
+        // Un texto muy largo se reduce hasta caber en la página.
+        while t.size > 8, TextStyle.height(t, width: w) > p.size.height * 0.92 { t.size -= 1 }
+        guard TextStyle.height(t, width: w) <= p.size.height * 0.95 else { insertPages(text: text); return }
+        place(PageElement(center: .zero, size: CGSize(width: w, height: TextStyle.height(t, width: w)), kind: .text(t)), on: id, below: area)
+    }
+
+    /// Reparte un texto largo en páginas nuevas, detrás de la actual.
+    func insertPages(text: String) {
+        guard let current = model.currentPage else { return }
+        endText()
+        let size = current.size, w = size.width - 96, room = size.height - 96
+        var new: [PageInfo] = [], rest = Substring(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        while !rest.isEmpty, new.count < 300 {
+            // Cuántas letras caben: búsqueda binaria y corte por espacio.
+            var lo = 1, hi = min(rest.count, 6000)
+            while lo < hi {
+                let m = (lo + hi + 1) / 2
+                if TextStyle.height(TextContent(text: String(rest.prefix(m)), size: 13), width: w) <= room { lo = m } else { hi = m - 1 }
+            }
+            var piece = rest.prefix(lo)
+            if lo < rest.count, let cut = piece.lastIndex(where: \.isWhitespace), cut > piece.startIndex { piece = piece[..<cut] }
+            let t = TextContent(text: String(piece), size: 13), h = TextStyle.height(t, width: w)
+            let info = PageInfo(size: size, template: PageTemplate(kind: .blank))
+            session.update(info.id, to: PageState(elements: [PageElement(center: CGPoint(x: size.width / 2, y: 48 + h / 2), size: CGSize(width: w, height: h), kind: .text(t))]), undoable: false)
+            new.append(info)
+            rest = rest[piece.endIndex...].drop(while: \.isWhitespace)
+        }
+        let at = model.pageIndex + 1
+        session.mutate { $0.insertPages(new, at: at) }
+        if !new.isEmpty { DispatchQueue.main.async { self.go(to: at) } }
+    }
+
+    var selectedSmart: (id: UUID, content: SmartContent)? {
+        guard let sel = selection, let e = SelectionEngine.elements(sel, session.state(sel.page)).first, case .smart(let c) = e.kind else { return nil }
+        return (e.id, c)
+    }
+
+    /// Conserva la escala y la esquina superior izquierda del objeto editado.
+    func updateSmart(_ id: UUID, _ c: SmartContent) {
+        editSelection { _, s in
+            var s = s
+            guard let i = s.elements.firstIndex(where: { $0.id == id }), case .smart(let old) = s.elements[i].kind, old.natural.width > 0 else { return s }
+            var e = s.elements[i]
+            let size = c.natural * (e.size.width / old.natural.width)
+            e.center = e.center + Similarity(rotation: e.rotation).apply(CGPoint(x: (size.width - e.size.width) / 2, y: (size.height - e.size.height) / 2))
+            e.size = size
+            e.kind = .smart(c)
+            s.elements[i] = e
+            return s
+        }
+    }
+
+    /// Lo seleccionado, o la página entera, para el asistente.
+    func assistantInput() async -> AssistantInput? {
+        endText()
+        guard let page = selection?.page ?? model.currentPage?.id, let info = info(of: page) else { return nil }
+        let s = session.state(page), sel = selection
+        let ink = sel.map { PKDrawing(strokes: SelectionEngine.strokes($0, s)) } ?? s.drawing
+        let typed = (sel.map { SelectionEngine.elements($0, s) } ?? s.elements).map(\.plainText).filter { !$0.isEmpty }
+        let read = await RecognitionService.shared.recognize(ink, languages: prefs.languages)?.text ?? ""
+        let image = sel.map { picture(of: $0, s) } ?? PageRenderer.image(info, s, session.loader, scale: 2)
+        return AssistantInput(text: ([read] + typed).filter { !$0.isEmpty }.joined(separator: "\n"), image: image, page: page, area: sel.map { SelectionEngine.bounds($0, s) })
+    }
+
+    /// Convierte en figuras limpias los trazos seleccionados. Lo escrito dentro de una caja se mueve con ella.
+    func tidyDiagram() {
+        guard let sel = selection else { return }
+        let before = session.state(sel.page)
+        var strokes = before.drawing.strokes, found: [(index: Int, shape: RecognizedShape)] = []
+        for i in sel.strokes where strokes.indices.contains(i) {
+            if let s = DiagramTidy.shape(strokes[i].visiblePoints(spacing: 3)) { found.append((i, s)) }
+        }
+        guard !found.isEmpty else { model.notice = "No he encontrado cajas, círculos ni líneas en la selección."; return }
+        let clean = DiagramTidy.tidy(found.map(\.shape)), shapes = Set(found.map(\.index))
+        for (f, new) in zip(found, clean) {
+            if f.shape.isClosed, let box = CGRect.bounding(f.shape.outline()) {
+                let d = new.center - f.shape.center
+                for i in sel.strokes where !shapes.contains(i) && strokes.indices.contains(i) && box.contains(strokes[i].renderBounds.center) {
+                    strokes[i] = strokes[i].applying(.translation(d))
+                }
+            }
+            strokes[f.index] = .outline(new.outline(), like: strokes[f.index])
+        }
+        editSelection { _, s in var s = s; s.drawing = PKDrawing(strokes: strokes); return s }
     }
 
     var selectedImage: (element: PageElement, content: ImageContent)? {

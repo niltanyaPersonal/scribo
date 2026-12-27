@@ -96,6 +96,16 @@ struct DeletedPage: Codable, Equatable, Identifiable {
     var id: UUID { info.id }
 }
 
+/// Audio de una clase, guardado en `assets/`.
+struct Recording: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var asset: String
+    var name: String
+    var date = Date()
+    var seconds: Double = 0
+    var transcript: String?
+}
+
 // MARK: - Cuadernos
 
 struct Cover: Codable, Hashable {
@@ -131,6 +141,8 @@ struct NotebookDocument: Codable, Equatable, Identifiable {
     var pages: [PageInfo] = []
     var deletedPages: [DeletedPage] = []
     var originals: [OriginalFile] = []
+    /// Opcional para que los cuadernos anteriores se sigan leyendo.
+    var recordings: [Recording]?
 
     mutating func touch(_ now: Date = Date()) {
         modified = now
@@ -248,6 +260,7 @@ struct PageElement: Codable, Equatable, Identifiable {
         case image(ImageContent)
         case shape(ShapeContent)
         case group(GroupContent)
+        case smart(SmartContent)
     }
 
     var id = UUID()
@@ -281,7 +294,7 @@ struct PageElement: Codable, Equatable, Identifiable {
         switch kind {
         case .text(var c): c.size *= t.scale; e.kind = .text(c)
         case .shape(var c): c.lineWidth *= t.scale; e.kind = .shape(c)
-        case .image, .group: break
+        case .image, .group, .smart: break
         }
         return e
     }
@@ -299,7 +312,7 @@ struct PageElement: Codable, Equatable, Identifiable {
         switch kind {
         case .image(let c): return [c.asset]
         case .group(let g): return g.children.reduce(into: []) { $0.formUnion($1.assets) }
-        case .text, .shape: return []
+        case .text, .shape, .smart: return []
         }
     }
 
@@ -307,6 +320,7 @@ struct PageElement: Codable, Equatable, Identifiable {
         switch kind {
         case .text(let c): return c.text
         case .group(let g): return g.children.map(\.plainText).filter { !$0.isEmpty }.joined(separator: "\n")
+        case .smart(let s): return s.plainText
         case .image, .shape: return ""
         }
     }

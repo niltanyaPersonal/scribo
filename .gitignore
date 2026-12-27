@@ -5,3 +5,5 @@ build/
 out/
 .build/
 *.ipa
+Servidor/.venv/
+__pycache__/

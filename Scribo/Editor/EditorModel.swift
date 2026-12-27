@@ -11,6 +11,8 @@ final class EditorModel: ObservableObject {
     @Published private(set) var tool: EditorTool
     @Published var readOnly = false { didSet { controller?.toolChanged() } }
     @Published var ruler = false { didSet { controller?.toolChanged() } }
+    /// Endereza cada figura nada más dibujarla.
+    @Published var diagram = false
     @Published var magnifier = false { didSet { controller?.setMagnifier(magnifier) } }
     @Published var pageIndex = 0
     @Published var chromeHidden = false
@@ -23,7 +25,7 @@ final class EditorModel: ObservableObject {
     struct SelectionInfo: Equatable {
         var count = 0
         var hasInk = false, hasElements = false
-        var locked = false, group = false, image = false, text = false
+        var locked = false, group = false, image = false, text = false, smart = false
     }
 
     init(session: DocumentSession) {

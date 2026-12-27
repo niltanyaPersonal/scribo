@@ -101,6 +101,7 @@ enum SelectionEngine {
             g.children = g.children.map { recolor($0, c) }
             if let d = try? PKDrawing.decode(g.ink) { g.ink = PKDrawing(strokes: d.strokes.map { $0.recolored(c) }).dataRepresentation() }
             e.kind = .group(g)
+        case .smart(let k): e.kind = .smart(k.recolored(c))
         case .image: break
         }
         return e
