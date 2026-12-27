@@ -94,7 +94,7 @@ final class Summaries: ObservableObject {
     }
 
     /// Un párrafo desmesurado no cabría en ninguna página.
-    private static func pieces(_ s: String) -> [String] {
+    static func pieces(_ s: String) -> [String] {
         guard s.count > 1500 else { return [s] }
         var out: [String] = [], now = ""
         for w in s.split(separator: " ") {

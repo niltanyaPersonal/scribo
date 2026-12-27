@@ -57,6 +57,23 @@ final class FoldersTests: XCTestCase {
         XCTAssertEqual(e.theory(title: title), [b])
     }
 
+    func testExamFormat() {
+        func p(_ t: String, _ v: Double) -> ExamPart { ExamPart(title: t, type: "", points: v, parts: 0, description: "", topics: "") }
+        XCTAssertEqual(ExamPart.points([p("1", 25), p("2", 75)]), [2.5, 7.5])
+        XCTAssertEqual(ExamPart.points([p("1", 3), p("2", 0)]), [5, 5])
+        XCTAssertEqual(ExamPart.merge([[p("Pregunta 1", 1), p("Pregunta 2.", 1)], [p("2", 1), p("Formato y fecha de entrega", 1), p("3", 1)]]).map(\.title), ["Pregunta 1", "Pregunta 2.", "3"])
+        let ids = (0..<4).map { _ in UUID() }, names = ["PID_1", "PEC3_NilTana", "Pec3Enunciado", "Examen25-01-2025"], title: (UUID) -> String? = { names[ids.firstIndex(of: $0)!] }
+        var e = Exam(title: "x", docs: ids)
+        XCTAssertEqual(e.formatDoc(title: title), ids[3])
+        e.docs.removeLast()
+        XCTAssertEqual(e.formatDoc(title: title), ids[2])
+        e.format = ids[1]
+        XCTAssertEqual(e.formatDoc(title: title), ids[1])
+        e.free = true
+        XCTAssertNil(e.formatDoc(title: title))
+        XCTAssertNil(Exam(title: "x", docs: [ids[0]]).formatDoc(title: title))
+    }
+
     func testOldExamsStillOpen() throws {
         let old = #"{"cards":[],"exams":[{"id":"9C61CE18-0000-4000-8000-000000000001","title":"x","docs":[],"minutes":60,"questions":[]}]}"#
         XCTAssertNil(try JSONDecoder().decode(StudyData.self, from: Data(old.utf8)).exams[0].models)

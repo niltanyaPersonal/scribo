@@ -9,7 +9,8 @@ final class Assistant: ObservableObject {
     enum Job: String, CaseIterable, Identifiable {
         case explicar, pista, revisar, resolver, resumir, preguntar, definir, traducir, corregir, formula, codigo, cronologia, mapa
         // Con pantalla propia en Estudiar.
-        case asignatura, tarjetas, examen, calificar, resumen
+        case asignatura, tarjetas, examen, calificar, resumen, formato, ejercicio, comprobar
+        case ayudaPista = "ayuda_pista", ayudaPaso = "ayuda_paso", ayudaIdea = "ayuda_idea"
         var id: String { rawValue }
         var name: String {
             switch self {
@@ -22,6 +23,8 @@ final class Assistant: ObservableObject {
             case .examen: return "Preparar examen"
             case .calificar: return "Corregir examen"
             case .resumen: return "Resumen de asignatura"
+            case .formato, .ejercicio, .comprobar: return "Preparar examen"
+            case .ayudaPista, .ayudaPaso, .ayudaIdea: return "Ayuda del examen"
             case .resumir: return "Resumir"
             case .preguntar: return "Preguntar"
             case .definir: return "Definir"
@@ -43,6 +46,8 @@ final class Assistant: ObservableObject {
             case .tarjetas: return "rectangle.on.rectangle.angled"
             case .examen, .calificar: return "checklist"
             case .resumen: return "doc.text"
+            case .formato, .ejercicio, .comprobar: return "checklist"
+            case .ayudaPista, .ayudaPaso, .ayudaIdea: return "lifepreserver"
             case .resumir: return "text.append"
             case .preguntar: return "bubble.left.and.text.bubble.right"
             case .definir: return "character.book.closed"
@@ -64,6 +69,7 @@ final class Assistant: ObservableObject {
         var pregunta: String?, respuesta: String?, pagina: Int?
         var enunciado: String?, solucion: String?, tema: String?, puntos: Double?
         var nota: Double?, comentario: String?
+        var titulo: String?, tipo: String?, apartados: Int?, descripcion: String?, temas: String?, minutos: Int?, valido: Bool?
     }
     struct Progress: Decodable { var estado: String; var progreso: Double?; var texto: String?; var error: String?; var respuesta: Answer? }
 
@@ -134,13 +140,15 @@ final class Assistant: ObservableObject {
     }
 
     /// La respuesta se prepara en el PC aunque se cambie de app o se corte la red: aquí solo se recoge.
-    func ask(_ job: Job, text: String, image: Data? = nil, question: String = "", language: String = "es", target: String = "en", count: Int = 8, model: String = "") async throws -> Answer {
+    func ask(_ job: Job, text: String, image: Data? = nil, more: [Data] = [], question: String = "", language: String = "es", target: String = "en", count: Int = 8, model: String = "", format: String = "", parts: Int = 0, value: Double = 0) async throws -> Answer {
         var r = try request("encargar")
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         var body: [String: String] = ["tarea": job.rawValue, "texto": text, "pregunta": question, "idioma": language, "destino": target, "cantidad": String(count)]
         if !model.isEmpty { body["modelo"] = model }
+        if !format.isEmpty { body["formato"] = format; body["apartados"] = String(parts); body["valor"] = String(value) }
         if let image { body["imagen"] = image.base64EncodedString() }
+        for (n, d) in more.prefix(2).enumerated() { body["imagen\(n + 2)"] = d.base64EncodedString() }
         r.httpBody = try JSONEncoder().encode(body)
         let ready = r
         let id = try await reach {

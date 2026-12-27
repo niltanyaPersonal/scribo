@@ -61,12 +61,15 @@ struct EditorView: View {
     @ObservedObject private var recorder = Recorder.shared
     @ObservedObject private var work = AssistantJobs.shared
     @ObservedObject private var study = StudyModel.shared
+    @Environment(\.scenePhase) private var phase
+    @State private var autoPaused = false
 
     private enum Sheet: Identifiable {
         case pages, search, text, stickers, settings, addPage, template
         case crop(UUID), share(URL)
         case smart(UUID?, SmartContent.Kind), assistant(AssistantInput, UUID?), calculator, recordings
         case cover, cards, index, link, elements
+        case help(UUID, Int), exam(UUID)
         var id: String {
             switch self {
             case .pages: return "pages"
@@ -86,6 +89,8 @@ struct EditorView: View {
             case .link: return "link"
             case .elements: return "elements"
             case .calculator: return "calculator"
+            case .help(let e, let n): return "help\(n)" + e.uuidString
+            case .exam(let e): return "exam" + e.uuidString
             case .recordings: return "recordings"
             }
         }
@@ -112,8 +117,8 @@ struct EditorView: View {
             .overlay(alignment: prefs.value.leftHanded ? .bottomLeading : .bottomTrailing) { pageBadge }
             // En la esquina libre: arriba taparía el enunciado.
             .overlay(alignment: prefs.value.leftHanded ? .bottomTrailing : .bottomLeading) {
-                if let e = study.data.exams.first(where: { $0.isRunning && $0.notebook == session.document.id }) {
-                    ExamClock(exam: e) { finish(e) }.padding(14).padding(.bottom, model.magnifier ? 306 : 0)
+                if let e = running {
+                    ExamBar(exam: e, blank: { blank(e) }, help: { model.controller?.endText(); sheet = .help(e.id, question(e)) }) { finish(e) }.padding(14).padding(.bottom, model.magnifier ? 306 : 0)
                 }
             }
             .navigationTitle(session.document.title)
@@ -124,6 +129,14 @@ struct EditorView: View {
             .background { shortcuts }
             .sheet(item: $sheet) { sheetContent($0) }
             .onAppear(perform: jump)
+            // Salir del cuaderno o de la app deja el examen a medias: el reloj solo cuenta mientras se está en él.
+            .onAppear { if let e = running { study.change(e.id) { $0.resume() } } }
+            .onDisappear { if let e = running { study.change(e.id) { $0.pause() } } }
+            .onChange(of: phase) { _, p in
+                guard let e = running else { return }
+                if p == .background, e.paused == nil { autoPaused = true; study.change(e.id) { $0.pause() } }
+                if p == .active, autoPaused { autoPaused = false; study.change(e.id) { $0.resume() } }
+            }
             .onChange(of: library.jumpRequest) { jump() }
             .photosPicker(isPresented: $choosingPhoto, selection: $photo, matching: .images)
             .onChange(of: photo) { _, item in
@@ -203,8 +216,27 @@ struct EditorView: View {
     private func finish(_ e: Exam) {
         model.controller?.endText()
         session.flush()
-        study.change(e.id) { $0.finished = Date() }
-        if Assistant.shared.isConfigured { study.mark(e.id); model.hint = "Entregado. La corrección aparecerá en Exámenes." } else { model.hint = "Entregado. Puedes ponerte nota en Exámenes." }
+        study.finish(e.id)
+        sheet = .exam(e.id)
+    }
+
+    private var running: Exam? { study.data.exams.first { $0.isRunning && $0.notebook == session.document.id } }
+
+    /// Ejercicio al que pertenece la página que se está viendo.
+    private func question(_ e: Exam) -> Int {
+        let starts = e.questions.map { q in session.document.pages.firstIndex { $0.id == q.sheet } ?? .max }
+        return starts.lastIndex { $0 <= model.pageIndex } ?? 0
+    }
+    private func blank(_ e: Exam) -> Int {
+        model.controller?.endText()
+        let sheets = Set(e.questions.compactMap(\.sheet))
+        return e.questions.filter { q in
+            guard let i = session.document.pages.firstIndex(where: { $0.id == q.sheet }) else { return true }
+            return ([session.document.pages[i]] + session.document.pages[(i + 1)...].prefix { !sheets.contains($0.id) }).allSatisfy { p in
+                let s = session.state(p.id)
+                return s.drawing.strokes.isEmpty && s.elements.allSatisfy(\.locked)
+            }
+        }.count
     }
 
     private func jump() {
@@ -352,6 +384,8 @@ struct EditorView: View {
                 g.functions[0].text = f
                 sheet = .smart(nil, .graph(g))
             })
+        case .help(let e, let n): ExamHelpSheet(id: e, number: n)
+        case .exam(let e): NavigationStack { ExamDetail(id: e) { sheet = nil }.toolbar { ToolbarItem(placement: .confirmationAction) { Button("Cerrar") { sheet = nil } } } }
         case .recordings: RecordingsView(model: model, session: session) { sheet = .assistant($0, nil) }
         }
     }

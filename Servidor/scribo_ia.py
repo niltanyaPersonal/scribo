@@ -26,6 +26,8 @@ BASE = ("Eres el ayudante de estudio de un universitario dentro de su cuaderno d
         "Si algo no se lee, dilo en lugar de inventarlo. ")
 PROSA = ("Responde en {idioma}, claro y breve. Escribe las fórmulas en texto normal con símbolos Unicode (x², √, ∫, ≤), sin LaTeX ni signos de dólar. "
          "Usa párrafos cortos o guiones, sin tablas ni títulos. ")
+AYUDA = PROSA + ("Un estudiante hace un examen de práctica y se ha quedado encallado. Recibes el enunciado, la solución de referencia (el estudiante no la ve), a veces un trozo de sus apuntes y, si ha escrito algo, la foto de su respuesta. "
+                 "Mira primero hasta dónde ha llegado y parte de ahí; si hay un error, señálalo. Si pregunta algo concreto, contesta a eso. Háblale de tú, en 2 a 5 frases. No menciones la solución de referencia. ")
 PAGINAS = "Cada trozo de los apuntes empieza por [n], su número de página. "
 TAREAS = {
     "resolver": PROSA + "Resuelve el ejercicio paso a paso. Numera los pasos y en cada uno di qué haces, por qué y el resultado parcial. Arrastra las unidades en todos los cálculos si las hay. "
@@ -36,12 +38,26 @@ TAREAS = {
                 "la respuesta es corta. Usa solo lo que dicen los apuntes y no repitas ideas. En «pagina» pon el número del trozo del que sale. "
                 "Escribe las fórmulas en texto normal con símbolos Unicode, sin LaTeX. ",
     "examen": PAGINAS + "Prepara un examen universitario en {idioma} para hacer a mano, con preguntas sobre temas distintos de los apuntes: mezcla teoría y ejercicios si la materia lo permite. "
-              "Los ejercicios deben ser nuevos pero resolverse con lo explicado, con datos completos. En «solucion» pon la solución correcta y breve, comprobando cada cálculo; en «tema», el tema en pocas palabras; "
+              "Los ejercicios deben ser nuevos pero resolverse con lo explicado, con datos completos. Cada enunciado se entiende sin tener los apuntes delante: no menciones los apuntes ni números de proposición, apartado o página. En «solucion» pon la solución correcta y breve, comprobando cada cálculo; en «tema», el tema en pocas palabras; "
               "en «puntos», de 1 a 3 según la dificultad; en «pagina», el número del trozo donde se explica. Escribe las fórmulas en texto normal con símbolos Unicode, sin LaTeX. ",
     "resumen": PROSA + PAGINAS + "Prepara apuntes de estudio completos de esta parte del temario, para poder repasarla sin volver al original. Empieza cada apartado con una línea «# Título del apartado» y debajo, en guiones, "
                "las definiciones, las ideas clave, las fórmulas o los pasos de cada método y los avisos sobre errores típicos que mencione el texto. Usa solo lo que dice el texto; ignora índices, créditos y cabeceras. No menciones los números de página.",
-    "calificar": "Corrige en {idioma} la respuesta de un estudiante a una pregunta de examen. En la foto está su respuesta manuscrita. Comprueba tú los cálculos: la solución de referencia puede contener errores y hay otros caminos válidos. "
-                 "Pon en «nota» de 0 a 10: 0 si está en blanco, y valora el planteamiento aunque el resultado falle. En «comentario», en 1 a 3 frases, di qué está bien, el primer error y qué repasar. Sin LaTeX. ",
+    "formato": "Recibes el texto de un examen o una PEC de la universidad, quizá con las respuestas del estudiante: ignóralas. Describe en {idioma} su formato para poder crear otro igual con otro contenido. "
+               "Una entrada en «lista» por cada ejercicio o pregunta principal, en orden; los apartados a), b)… no son entradas aparte. En «titulo», su número tal como sale; en «puntos», lo que vale (si está en %, el porcentaje; 0 si no se dice); en «apartados», cuántos tiene (0 si ninguno); "
+               "en «tipo», por ejemplo problema de cálculo, demostración, caso práctico, teoría corta o test; en «descripcion», de 2 a 5 frases: si parte de un contexto o de unos datos y qué se pide en cada apartado y cuánto vale, sin los datos concretos; en «temas», de 3 a 8 palabras clave de la materia. "
+               "En «minutos», la duración total del examen, o 0 si no se dice. No incluyas portadas, normas, competencias, instrucciones de entrega ni cuestionarios que se hacen aparte en internet: solo ejercicios cuyo enunciado aparece en el texto. El texto puede ser un trozo que empieza a mitad de un ejercicio: si ya se te dan los anteriores, sigue su numeración, no los repitas y no conviertas en ejercicios los apartados del último.",
+    "ejercicio": PAGINAS + "Prepara en {idioma} un único ejercicio nuevo de examen universitario, para hacer a mano. Sigue el formato que se te da: el mismo tipo, los mismos apartados pidiendo el mismo tipo de cosa, una extensión parecida y la misma dificultad que el fragmento original; no lo hagas trivial. "
+                 "Si el original parte de un contexto, una situación o unos datos, inventa otros distintos, concretos y completos: todo lo necesario para resolverlo tiene que estar escrito. El contenido sale de los apuntes. El enunciado se entiende sin tenerlos delante: no menciones los apuntes ni números de proposición, apartado o página, ni pidas mirar figuras. "
+                 "En «contexto», la situación y los datos comunes, sin preguntas. En «lista», los apartados: cada pregunta por separado, sin letra delante, con sus puntos y su solución correcta y breve. En «tema», el tema en pocas palabras; en «pagina», el número del trozo donde se explica. "
+                 "Escribe las fórmulas en texto normal con símbolos Unicode, nunca en LaTeX. ",
+    "comprobar": "Eres un profesor universitario muy riguroso. Resuelve en {idioma} este ejercicio de examen para preparar la hoja de soluciones. Comprueba cada resultado contra la definición y con un caso pequeño antes de darlo por bueno. "
+                 "En «solucion» escribe la solución de cada apartado empezando por su letra, breve y con su justificación. En «valido» pon false solo si el ejercicio no se puede resolver: faltan datos, se contradice o un apartado no pregunta nada. "
+                 "Escribe las fórmulas en texto normal con símbolos Unicode, sin LaTeX. ",
+    "ayuda_pista": AYUDA + "Da solo una pista: una pregunta o una observación que le haga ver por dónde seguir. No des el paso ni ningún resultado.",
+    "ayuda_paso": AYUDA + "Explícale únicamente el siguiente paso que le falta y por qué se hace así, sin darle el resultado de ese paso. No sigas más allá ni des el resultado final.",
+    "ayuda_idea": AYUDA + "Recuérdale la teoría que necesita para esta pregunta, con un ejemplo pequeño de datos distintos. No digas nada sobre los datos ni los resultados del ejercicio: que los saque él.",
+    "calificar": "Corrige en {idioma} la respuesta de un estudiante a una pregunta de examen. En las fotos está su respuesta manuscrita, en orden. Si pone que no hay fotos, está en blanco. Comprueba tú los cálculos: la solución de referencia puede contener errores y hay otros caminos válidos. "
+                 "Pon en «nota» de 0 a 10: 0 si está en blanco, y valora el planteamiento aunque el resultado falle. Si hay apartados, la nota sale de lo que vale cada uno. En «comentario», di qué está bien, el primer error y qué repasar: en 1 a 3 frases o, si hay apartados, una línea corta para cada uno. Sin LaTeX. ",
     "explicar": PROSA + "Explica lo que aparece como un buen profesor: la idea, por qué funciona y un ejemplo corto.",
     "pista": PROSA + "Da solo una pista que ayude a dar el siguiente paso. No resuelvas el ejercicio ni des el resultado.",
     "revisar": PROSA + "Revisa el ejercicio paso a paso comprobando cada cálculo. Señala el primer paso incorrecto, por qué lo es y cómo corregirlo. Si todo está bien, dilo claramente. No inventes errores.",
@@ -64,12 +80,19 @@ _t, _n = {"type": "string"}, {"type": "number"}
 def _lista(campos): return {"type": "object", "properties": {"lista": {"type": "array", "items": {"type": "object", "properties": campos, "required": list(campos)}}}, "required": ["lista"]}
 FORMATOS = {"tarjetas": _lista({"pregunta": _t, "respuesta": _t, "pagina": {"type": "integer"}}),
             "examen": _lista({"enunciado": _t, "solucion": _t, "tema": _t, "puntos": _n, "pagina": {"type": "integer"}}),
+            "ejercicio": {"type": "object", "properties": {"contexto": _t, **_lista({"pregunta": _t, "puntos": _n, "solucion": _t})["properties"], "tema": _t, "pagina": {"type": "integer"}}, "required": ["contexto", "lista", "tema", "pagina"]},
+            "comprobar": {"type": "object", "properties": {"valido": {"type": "boolean"}, "solucion": _t}, "required": ["valido", "solucion"]},
+            "formato": {"type": "object", "properties": {"minutos": {"type": "integer"}, **_lista({"titulo": _t, "tipo": _t, "puntos": _n, "apartados": {"type": "integer"}, "descripcion": _t, "temas": _t})["properties"]}, "required": ["minutos", "lista"]},
             "calificar": {"type": "object", "properties": {"nota": _n, "comentario": _t}, "required": ["nota", "comentario"]}}
 # Pensar antes de contestar tarda más y solo compensa donde hay cálculos.
-PIENSA = {"revisar", "resolver", "examen", "calificar"}
+PIENSA = {"revisar", "resolver", "examen", "calificar", "comprobar"}
+TILDES = str.maketrans("aeiouAEIOU", "áéíóúÁÉÍÓÚ")
 SUPER = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
-SIMBOLOS = {"\\rightarrow": "→", "\\implies": "⇒", "\\div": "÷", "\\alpha": "α", "\\beta": "β", "\\theta": "θ", "\\lambda": "λ", "\\Delta": "Δ", "\\cdot": "·", "\\times": "×", "\\leq": "≤", "\\geq": "≥", "\\neq": "≠", "\\pm": "±", "\\pi": "π", "\\infty": "∞", "\\int": "∫", "\\sum": "∑", "\\to": "→", "\\approx": "≈", "\\Rightarrow": "⇒"}
-EXACTAS = {"traducir", "corregir", "transcribir", "formula", "codigo", "cronologia", "mapa"}
+SIMBOLOS = {"\\rightarrow": "→", "\\implies": "⇒", "\\div": "÷", "\\alpha": "α", "\\beta": "β", "\\theta": "θ", "\\lambda": "λ", "\\Delta": "Δ", "\\cdot": "·", "\\times": "×", "\\leq": "≤", "\\geq": "≥", "\\neq": "≠", "\\pm": "±", "\\pi": "π", "\\infty": "∞", "\\int": "∫", "\\sum": "∑", "\\to": "→", "\\approx": "≈", "\\Rightarrow": "⇒",
+            "\\ge": "≥", "\\le": "≤", "\\ne": "≠", "\\ll": "≪", "\\gg": "≫", "\\in": "∈", "\\notin": "∉", "\\subseteq": "⊆", "\\subset": "⊂", "\\cup": "∪", "\\cap": "∩", "\\emptyset": "∅", "\\setminus": "∖", "\\forall": "∀", "\\exists": "∃", "\\neg": "¬",
+            "\\land": "∧", "\\lor": "∨", "\\mid": "|", "\\equiv": "≡", "\\sim": "∼", "\\partial": "∂", "\\nabla": "∇", "\\prod": "∏", "\\ldots": "…", "\\dots": "…", "\\cdots": "⋯", "\\leftrightarrow": "↔", "\\Leftrightarrow": "⇔", "\\gamma": "γ", "\\delta": "δ", "\\epsilon": "ε", "\\varepsilon": "ε", "\\mu": "μ",
+            "\\rho": "ρ", "\\sigma": "σ", "\\tau": "τ", "\\phi": "φ", "\\varphi": "φ", "\\omega": "ω", "\\Omega": "Ω", "\\Theta": "Θ", "\\Sigma": "Σ", "\\chi": "χ", "\\psi": "ψ", "\\eta": "η", "\\kappa": "κ", "\\xi": "ξ", "\\Gamma": "Γ", "\\Lambda": "Λ", "\\Phi": "Φ", "\\Pi": "Π", "\\oplus": "⊕", "\\perp": "⊥"}
+EXACTAS = {"traducir", "corregir", "transcribir", "formula", "codigo", "cronologia", "mapa", "formato"}
 
 # La transcripción va por procesador: no hace esperar a las preguntas.
 gpu, oido = threading.Lock(), threading.Lock()
@@ -94,7 +117,7 @@ def codigo_acceso():
 def sin_latex(t):
     """El modelo a veces cuela LaTeX aunque se le pida que no; en la app se vería en crudo."""
     t = re.sub(r"\$\$(.+?)\$\$|\$(?! )([^$\n]+?)(?<! )\$", lambda m: m[1] or m[2], t, flags=re.S)
-    t = re.sub(r"\\[\[\]()]", "", t)
+    t = re.sub(r"\\(?:[bB]igg?[lr]?(?![A-Za-z])|[\[\](){}])", lambda m: m[0][1] if m[0][1] in "{}" else "", t)
     t = re.sub(r"\\(?:text|mathrm|mathbf|operatorname)\{([^{}]*)\}", r"\1", t)
     corto = lambda x: x if re.fullmatch(r"-?[\w.,²³]+", x) else f"({x})"
     for _ in range(6):  # de dentro hacia fuera
@@ -102,9 +125,12 @@ def sin_latex(t):
         n = re.sub(r"\\sqrt\{([^{}]+)\}", lambda m: "√" + corto(m[1]), n)
         n = re.sub(r"\\[dt]?frac\{([^{}]+)\}\{([^{}]+)\}", lambda m: f"{corto(m[1])}/{corto(m[2])}", n)
         n = re.sub(r"\^\{([^{}]+)\}", r"^(\1)", n)
+        n = re.sub(r"_\{([^{}]+)\}", lambda m: "_" + corto(m[1]), n)
         if n == t: break
         t = n
     for a, b in SIMBOLOS.items(): t = re.sub(re.escape(a) + r"(?![A-Za-z])", b, t)
+    # Algunos PDF separan el acento de su vocal.
+    t = re.sub(r"([aeiouAEIOU])´(?=[a-zñ])", lambda m: m[1].translate(TILDES), t)
     t = re.sub(r"\\(sin|cos|tan|ln|log|exp|lim|det|max|min|left|right)(?![A-Za-z])", lambda m: "" if m[1] in ("left", "right") else m[1], t)
     return re.sub(r"(?<=\S) {2,}", " ", re.sub(r"\\[,;!: ]", " ", t))
 
@@ -125,15 +151,36 @@ def limpiar(tarea, t):
     return t, ""
 
 
-def ordenar(tarea, t):
+def ordenar(tarea, t, valor=0):
     """Convierte el JSON del modelo en datos comprobados. Lo que venga a medias se descarta."""
-    try: d = json.loads(t)
+    # Un «\\text» o un «\\frac» sin doblar la barra se leería como tabulador o salto de página.
+    try: d = json.loads(re.sub(r"(?<!\\)\\(?=(?:text|times|to|theta|tau|frac|forall|big|beta|binom|bar|rho|right|neq|nabla|neg|notin)(?![a-z]))", r"\\\\", t))
     except ValueError: raise Fallo(502, "La IA no ha terminado la respuesta. Prueba con menos páginas.")
     if not isinstance(d, dict): raise Fallo(502, "La IA ha dado una respuesta que no se entiende.")
     if tarea == "calificar":
         try: nota = float(d["nota"])
         except (KeyError, TypeError, ValueError): raise Fallo(502, "La IA no ha puesto nota.")
         return [{"nota": min(10.0, max(0.0, nota)) if nota == nota else 0.0, "comentario": sin_latex(str(d.get("comentario", "")))}]
+    if tarea == "formato":
+        numero = lambda v, m: min(m, max(0, v)) if isinstance(v, (int, float)) and v == v else 0
+        salida = [{"titulo": x["titulo"].strip()[:80], "tipo": str(x.get("tipo") or "")[:120], "descripcion": x["descripcion"].strip()[:1200], "temas": str(x.get("temas") or "")[:300],
+                   "puntos": float(numero(x.get("puntos"), 1000)), "apartados": int(numero(x.get("apartados"), 20)), "minutos": int(numero(d.get("minutos"), 600))}
+                  for x in d.get("lista") or [] if isinstance(x, dict) and all(isinstance(x.get(k), str) and x[k].strip() for k in ("titulo", "descripcion"))]
+        if not salida: raise Fallo(502, "No encuentro las preguntas en ese documento.")
+        return salida[:20]
+    if tarea == "ejercicio":
+        partes = [x for x in d.get("lista") or [] if isinstance(x, dict) and all(isinstance(x.get(k), str) and x[k].strip() for k in ("pregunta", "solucion"))]
+        if not partes: raise Fallo(502, "La IA no ha terminado el ejercicio.")
+        pesos = [x["puntos"] if isinstance(x.get("puntos"), (int, float)) and x["puntos"] > 0 else 0 for x in partes]
+        if not all(pesos): pesos = [1] * len(partes)
+        letra = lambda i: "" if len(partes) == 1 else f"{'abcdefghijklmnopqrst'[i]}) "
+        limpio = lambda t: re.sub(r"^\s*(?:[a-zA-Z]\)|\d+[.)])\s+", "", sin_latex(t).strip())
+        puntos = lambda i: "" if len(partes) == 1 else f"({round(valor * pesos[i] / sum(pesos), 2):g} p.) ".replace(".", ",", 1).replace("p,)", "p.)") if valor else ""
+        return [{"enunciado": "\n\n".join(t for t in [sin_latex(str(d.get("contexto") or "")).strip()] + [letra(i) + puntos(i) + limpio(x["pregunta"]) for i, x in enumerate(partes)] if t),
+                 "solucion": "\n".join(letra(i) + limpio(x["solucion"]) for i, x in enumerate(partes)), "tema": sin_latex(str(d.get("tema") or "")), "pagina": d["pagina"] if isinstance(d.get("pagina"), int) else 0}]
+    if tarea == "comprobar":
+        if not isinstance(d.get("solucion"), str) or not d["solucion"].strip(): raise Fallo(502, "La IA no ha podido comprobar la solución.")
+        return [{"solucion": sin_latex(d["solucion"]).strip(), "valido": d.get("valido") is not False}]
     textos = ("pregunta", "respuesta") if tarea == "tarjetas" else ("enunciado", "solucion", "tema")
     salida = []
     for x in d.get("lista") or []:
@@ -150,11 +197,11 @@ def preguntar(p, cancelado=lambda: False):
     tarea = p.get("tarea")
     if tarea not in TAREAS: raise Fallo(400, "Tarea desconocida.")
     texto, pregunta = str(p.get("texto") or "")[:MAX_TEXTO if tarea not in PIENSA else 14_000], str(p.get("pregunta") or "")[:2000]
-    imagen = p.get("imagen")
-    if imagen:
-        try: base64.b64decode(imagen, validate=True)
+    imagenes = [p[k] for k in ("imagen", "imagen2", "imagen3") if p.get(k)]
+    for i in imagenes:
+        try: base64.b64decode(i, validate=True)
         except (binascii.Error, ValueError, TypeError): raise Fallo(400, "La imagen no es válida.")
-    if not imagen and not texto.strip(): raise Fallo(400, "No hay nada que analizar.")
+    if not imagenes and not texto.strip(): raise Fallo(400, "No hay nada que analizar.")
     idioma = IDIOMAS.get(p.get("idioma"), "español")
     sistema = BASE + TAREAS[tarea].format(idioma=idioma, destino=IDIOMAS.get(p.get("destino"), "inglés"))
     partes = []
@@ -163,18 +210,30 @@ def preguntar(p, cancelado=lambda: False):
     if tarea == "examen" and modelo.strip():
         partes.append("Ejercicios que ya ha hecho el estudiante en esta asignatura (PEC, prácticas o exámenes). Imita su estilo, su tipo de preguntas y su dificultad, pero no los copies ni los cites. "
                       f"Las preguntas tienen que salir de los apuntes de arriba:\n<<<\n{modelo}\n>>>")
+    formato = str(p.get("formato") or "")[:2500]
+    def numero(k, m):
+        try: return min(m, max(0, int(float(p.get(k) or 0) * 100) / 100 if k == "valor" else int(p.get(k) or 0)))
+        except (TypeError, ValueError, OverflowError): raise Fallo(400, "Un número no es válido.")
+    if tarea == "ejercicio":
+        if not formato.strip(): raise Fallo(400, "Falta el formato del ejercicio.")
+        partes.append("Formato que tienes que seguir:\n" + formato)
+        if modelo.strip(): partes.append(f"Fragmento del examen original, solo para ver su estilo; no copies su contenido:\n<<<\n{modelo}\n>>>")
     if tarea in ("tarjetas", "examen"):
         try: n = min(30 if tarea == "tarjetas" else 10, max(1, int(p.get("cantidad") or 8)))
         except (TypeError, ValueError): raise Fallo(400, "La cantidad no es válida.")
         partes.append(f"Prepara {n}, o menos si no hay material para tantas.")
     if pregunta: partes.append("Pregunta del estudiante: " + pregunta)
     mensaje = {"role": "user", "content": "\n\n".join(partes) or "Analiza la imagen."}
-    if imagen: mensaje["images"] = [imagen]
+    if imagenes: mensaje["images"] = imagenes
     cuerpo = {"model": p.get("_modelo") or MODELO, "stream": True, "keep_alive": "10m",
               "think": tarea in PIENSA,
               "messages": [{"role": "system", "content": sistema}, mensaje],
               "options": {"num_ctx": 12288, "num_predict": 6000 if tarea in PIENSA else 3500 if tarea == "tarjetas" else 2500, "temperature": 0.1 if tarea in EXACTAS else 0.4}}
     if tarea in FORMATOS: cuerpo["format"] = FORMATOS[tarea]
+    if tarea == "ejercicio":
+        n = max(1, numero("apartados", 12))
+        cuerpo["format"] = json.loads(json.dumps(FORMATOS[tarea]))
+        cuerpo["format"]["properties"]["lista"].update(minItems=n, maxItems=n)
     if not gpu.acquire(timeout=600): raise Fallo(503, "La IA está ocupada con otra petición.")
     try:
         r = urllib.request.Request(OLLAMA + "/api/chat", json.dumps(cuerpo).encode(), {"Content-Type": "application/json"})
@@ -192,7 +251,7 @@ def preguntar(p, cancelado=lambda: False):
     except (ValueError, OSError):
         raise Fallo(502, "Ollama no responde en el PC. Comprueba que está abierto.")
     finally: gpu.release()
-    if tarea in FORMATOS: return {"texto": "", "datos": ordenar(tarea, "".join(texto_final))}
+    if tarea in FORMATOS: return {"texto": "", "datos": ordenar(tarea, "".join(texto_final), numero("valor", 100))}
     t, lenguaje = limpiar(tarea, "".join(texto_final))
     if not t: raise Fallo(502, "La IA no ha dado ninguna respuesta. Prueba con una selección más pequeña.")
     return {"texto": t, "lenguaje": lenguaje, "cortado": d.get("done_reason") == "length"}

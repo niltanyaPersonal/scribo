@@ -55,6 +55,44 @@ struct StudyCard: Codable, Equatable, Identifiable {
 
 struct PageRef: Codable, Hashable { var doc: UUID; var page: UUID }
 
+/// Ayuda pedida durante un simulacro.
+struct ExamHelp: Codable, Equatable {
+    enum Kind: String, Codable { case hint, step, idea, solution }
+    var kind: Kind
+    var question = ""
+    var text: String
+}
+
+/// Un ejercicio del examen que se imita: cómo es, no de qué trata.
+struct ExamPart: Codable, Equatable {
+    var title: String
+    var type: String
+    var points: Double
+    var parts: Int
+    var description: String
+    var topics: String
+
+    /// Reparte 10 puntos en la misma proporción que el original; si no los dice todos, a partes iguales.
+    static func points(_ p: [ExamPart]) -> [Double] {
+        let total = p.reduce(0) { $0 + $1.points }
+        guard !p.isEmpty else { return [] }
+        guard total > 0, p.allSatisfy({ $0.points > 0 }) else { return p.map { _ in (1000 / Double(p.count)).rounded() / 100 } }
+        return p.map { ($0.points / total * 1000).rounded() / 100 }
+    }
+    /// Un ejercicio partido entre dos trozos del documento puede salir dos veces.
+    static func merge(_ lists: [[ExamPart]]) -> [ExamPart] {
+        var out: [ExamPart] = [], seen: Set<String> = []
+        for p in lists.joined() {
+            let name = TextIndex.fold(p.title + " " + p.type)
+            if ["instruccion", "administrativ", "entrega"].contains(where: name.contains) { continue }
+            // «Pregunta 2» y «2.» son la misma.
+            let title = TextIndex.fold(p.title), digits = title.filter(\.isNumber), key = digits.isEmpty ? title.filter(\.isLetter) : digits
+            if seen.insert(key).inserted { out.append(p) }
+        }
+        return out
+    }
+}
+
 struct ExamQuestion: Codable, Equatable, Identifiable {
     var id = UUID()
     var prompt: String
@@ -67,6 +105,10 @@ struct ExamQuestion: Codable, Equatable, Identifiable {
     var sheet: UUID?
     var score: Double?
     var feedback: String?
+    var helps: [ExamHelp]?
+    /// La IA no ha podido resolverla por segunda vez para confirmar la solución.
+    var unchecked: Bool?
+    var sawSolution: Bool { helps?.contains { $0.kind == .solution } ?? false }
 }
 
 struct Exam: Codable, Equatable, Identifiable {
@@ -83,6 +125,14 @@ struct Exam: Codable, Equatable, Identifiable {
     var finished: Date?
     /// PEC y exámenes hechos que sirven de modelo. `nil`: se deducen por el título.
     var models: [UUID]?
+    /// Desde cuándo está en pausa el reloj.
+    var paused: Date?
+    /// Documento cuyo formato se imita. `nil`: el que parezca más un examen. `free`: sin imitar ninguno.
+    var format: UUID?
+    var free: Bool?
+    /// Formato ya analizado, y de qué documento es.
+    var layout: [ExamPart]?
+    var layoutOf: UUID?
 
     /// Cuadernos que sirven de modelo. Si todos parecen PEC, no hay teoría de la que preguntar: entonces cuentan como temario.
     func practice(title: (UUID) -> String?) -> [UUID] {
@@ -92,7 +142,26 @@ struct Exam: Codable, Equatable, Identifiable {
     func theory(title: (UUID) -> String?) -> [UUID] { let p = Set(practice(title: title)); return docs.filter { !p.contains($0) } }
 
     var isRunning: Bool { started != nil && finished == nil }
-    func remaining(_ now: Date = Date()) -> TimeInterval { started.map { Double(minutes) * 60 - now.timeIntervalSince($0) } ?? Double(minutes) * 60 }
+    func remaining(_ now: Date = Date()) -> TimeInterval { started.map { Double(minutes) * 60 - (paused ?? now).timeIntervalSince($0) } ?? Double(minutes) * 60 }
+
+    mutating func pause(_ now: Date = Date()) { if isRunning, paused == nil { paused = now } }
+    /// El tiempo en pausa no cuenta: se retrasa el comienzo lo mismo que ha durado.
+    mutating func resume(_ now: Date = Date()) {
+        guard let p = paused else { return }
+        started = started?.addingTimeInterval(max(0, now.timeIntervalSince(p)))
+        paused = nil
+    }
+
+    func formatDoc(title: (UUID) -> String?) -> UUID? {
+        guard free != true else { return nil }
+        let p = practice(title: title)
+        if let format, p.contains(format) { return format }
+        func rank(_ d: UUID) -> Int {
+            let t = TextIndex.fold(title(d) ?? "")
+            return (t.contains("examen") ? 4 : 0) + (t.contains("enun") ? 2 : 0) + (t.contains("pec") || t.contains("pac") ? 1 : 0) - (t.contains("declaraci") || t.contains("soluci") ? 3 : 0)
+        }
+        return p.max { rank($0) == rank($1) ? (title($0) ?? "") > (title($1) ?? "") : rank($0) < rank($1) }
+    }
 
     /// Nota sobre 10 con lo corregido; `nil` si aún falta alguna pregunta.
     var grade: Double? {
@@ -101,7 +170,7 @@ struct Exam: Codable, Equatable, Identifiable {
         guard total > 0 else { return nil }
         return questions.reduce(0) { $0 + max(0, $1.points) * min(10, max(0, $1.score ?? 0)) } / total
     }
-    var weak: [ExamQuestion] { questions.filter { ($0.score ?? 10) < 6 }.sorted { ($0.score ?? 0) < ($1.score ?? 0) } }
+    var weak: [ExamQuestion] { questions.filter { ($0.score ?? 10) < 6 || $0.sawSolution }.sorted { ($0.score ?? 0) < ($1.score ?? 0) } }
 }
 
 struct StudyData: Codable, Equatable {

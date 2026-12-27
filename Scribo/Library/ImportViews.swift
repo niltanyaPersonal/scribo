@@ -24,7 +24,7 @@ struct PCFoldersView: View {
                     } footer: { Text("Puedes cerrar esta ventana y seguir usando Scribo, pero no cambies de app hasta que termine. Los Word tardan unos segundos más.") }
                 } else if importer.imported > 0 || !importer.failed.isEmpty {
                     Section {
-                        Label("\(importer.imported) archivos importados", systemImage: "checkmark.circle")
+                        Label(importer.imported == 1 ? "1 archivo importado" : "\(importer.imported) archivos importados", systemImage: "checkmark.circle")
                         ForEach(importer.failed) { f in VStack(alignment: .leading) { Text(f.name); Text(f.reason).font(.footnote).foregroundStyle(.secondary) } }
                     }
                 }
@@ -38,7 +38,7 @@ struct PCFoldersView: View {
                         }
                     } header: { Text("Marca lo que quieras traer") } footer: {
                         let skipped = folders.reduce(0) { $0 + $1.omitidos }
-                        Text("Se crean las mismas carpetas en Scribo. Tus archivos del PC no cambian." + (skipped > 0 ? " Hay \(skipped) archivos que Scribo no puede leer, como vídeos, Excel o ZIP." : ""))
+                        Text("Se crean las mismas carpetas en Scribo. Tus archivos del PC no cambian." + (skipped > 0 ? " No aparecen \(skipped == 1 ? "1 archivo" : "\(skipped) archivos") que Scribo no puede leer, como vídeos, Excel o ZIP." : ""))
                     }
                     ForEach(folders.filter { !$0.existe }, id: \.nombre) { f in Label("No encuentro «\(f.nombre)» en el PC.", systemImage: "questionmark.folder") }
                 }

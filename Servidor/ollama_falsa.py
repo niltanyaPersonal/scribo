@@ -20,6 +20,11 @@ class Falsa(BaseHTTPRequestHandler):
         campos = p.get("format", {}).get("properties", {})
         dentro = campos.get("lista", {}).get("items", {}).get("properties", {})
         if "nota" in campos: t = json.dumps({"nota": 7, "comentario": "Bien planteado." if p["messages"][1].get("images") else "Sin foto"})
+        elif "minutos" in campos: t = json.dumps({"minutos": 90, "lista": [{"titulo": f"Pregunta {i}", "tipo": "problema", "puntos": v, "apartados": 2, "descripcion": "Parte de un contexto y pide dos apartados.", "temas": "derivadas parciales"} for i, v in ((1, 25), (2, 75))]})
+        elif "contexto" in campos: t = json.dumps({"contexto": "Una empresa modela sus costes.\n" + "Dato del contexto que ocupa una línea.\n" * (45 if "Ya hay ejercicios" in p["messages"][1]["content"] else 1),
+                                                   "lista": [{"pregunta": f"a) Pregunta {i}", "puntos": 1, "solucion": "mal"} for i in range(campos["lista"]["minItems"])], "tema": "Costes", "pagina": 1})
+        elif "valido" in campos: t = json.dumps({"valido": True, "solucion": "a) 2x b) Crece."})
+        elif "se ha quedado encallado" in p["messages"][0]["content"]: t = "Con foto: mira el exponente." if p["messages"][1].get("images") else "Sin foto: empieza por derivar."
         elif "enunciado" in dentro: t = json.dumps(EXAMEN)
         elif "pregunta" in dentro: t = json.dumps(TARJETAS)
         elif "apuntes de estudio completos" in p["messages"][0]["content"]: t = "# Límites\n- **Límite**: valor al que se acerca la función.\n# Derivadas\n" + "- Una idea importante que ocupa una línea del resumen.\n" * 90

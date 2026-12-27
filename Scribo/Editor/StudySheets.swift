@@ -262,23 +262,85 @@ private struct LinkPages: View {
 
 // MARK: - Reloj del simulacro
 
-struct ExamClock: View {
+/// Mandos del simulacro dentro del cuaderno: tiempo, pausa, ayuda y entrega.
+struct ExamBar: View {
     let exam: Exam
+    let blank: () -> Int
+    let help: () -> Void
     let finish: () -> Void
+    @ObservedObject private var study = StudyModel.shared
     @State private var asking = false
+    @State private var empty = 0
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { t in
-            let left = exam.remaining(t.date)
-            Button { asking = true } label: {
-                Label(left > 0 ? RecordingsView.time(left) : "Tiempo agotado", systemImage: "timer").monospacedDigit().foregroundStyle(left < 300 ? .red : .primary)
-                    .padding(.horizontal, 14).padding(.vertical, 8).background(.regularMaterial, in: Capsule())
+        HStack(spacing: 14) {
+            TimelineView(.periodic(from: .now, by: 1)) { t in
+                let left = exam.remaining(t.date)
+                Text(left > 0 ? RecordingsView.time(left) : "Tiempo agotado").monospacedDigit().foregroundStyle(exam.paused != nil ? .secondary : left < 300 ? Color.red : .primary)
             }
-            .buttonStyle(.plain).accessibilityLabel("Terminar simulacro")
+            Button(exam.paused == nil ? "Pausar" : "Seguir", systemImage: exam.paused == nil ? "pause.fill" : "play.fill") { study.change(exam.id) { if $0.paused == nil { $0.pause() } else { $0.resume() } } }.labelStyle(.iconOnly).frame(minWidth: 32, minHeight: 32)
+            Button("Ayuda", systemImage: "lifepreserver", action: help)
+            Button("Finalizar") { empty = blank(); asking = true }.fontWeight(.semibold)
         }
-        .confirmationDialog("¿Entregar el simulacro?", isPresented: $asking, titleVisibility: .visible) {
-            Button("Entregar y corregir", action: finish)
-        } message: { Text("El reloj se para y puedes ver la corrección en Exámenes.") }
+        .padding(.horizontal, 16).padding(.vertical, 6).background(.regularMaterial, in: Capsule())
+        .confirmationDialog("¿Finalizar el examen?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Finalizar y corregir", action: finish)
+            Button("Seguir con el examen", role: .cancel) {}
+        } message: { Text((empty == 0 ? "" : empty == 1 ? "Tienes 1 ejercicio en blanco. " : "Tienes \(empty) ejercicios en blanco. ") + "Si quieres dejarlo a medias, sal del cuaderno: el reloj se para y puedes seguir otro día.") }
+    }
+}
+
+/// Ayuda gradual con la pregunta en la que se está.
+struct ExamHelpSheet: View {
+    let id: UUID
+    let number: Int
+    @ObservedObject private var study = StudyModel.shared
+    @ObservedObject private var ai = Assistant.shared
+    @EnvironmentObject private var library: LibraryModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var question = ""
+    @State private var working: Task<Void, Never>?
+    @State private var error: String?
+    @State private var revealing = false
+
+    private static let names: [ExamHelp.Kind: (String, String)] = [.hint: ("Una pista", "lightbulb"), .step: ("El siguiente paso", "arrow.turn.down.right"), .idea: ("Repasar la teoría", "book"), .solution: ("Solución", "eye")]
+
+    var body: some View {
+        NavigationStack {
+            if let e = study.exam(id), e.questions.indices.contains(number) {
+                let q = e.questions[number]
+                Form {
+                    Section {
+                        TextField("¿En qué te has encallado? (opcional)", text: $question, axis: .vertical).lineLimit(1...4)
+                        ForEach([ExamHelp.Kind.hint, .step, .idea], id: \.self) { k in Button(Self.names[k]!.0, systemImage: Self.names[k]!.1) { ask(k) }.disabled(working != nil || !ai.isConfigured) }
+                        Button("Ver la solución", systemImage: "eye") { revealing = true }.disabled(working != nil)
+                    } header: { Text("Ejercicio \(number + 1)") } footer: { Text(ai.isConfigured ? "La IA mira lo que llevas escrito y parte de ahí. Las pistas no bajan la nota, pero quedan apuntadas en el resultado." : "Para recibir pistas, activa la IA en Ajustes → IA en tu PC.") }
+                    if working != nil { Section { HStack { ProgressView(); Text("Mirando lo que llevas…"); Spacer(); Button("Cancelar") { working?.cancel(); working = nil } } } }
+                    if let error { Section { Label(error, systemImage: "exclamationmark.triangle") } }
+                    ForEach(Array((q.helps ?? []).enumerated().reversed()), id: \.offset) { _, h in
+                        Section {
+                            if !h.question.isEmpty { Text(h.question).italic().foregroundStyle(.secondary) }
+                            Text(h.text).textSelection(.enabled)
+                            if h.kind == .idea, let s = q.source { Button("Abrir los apuntes", systemImage: "arrow.up.right.square") { dismiss(); library.jump(to: s) } }
+                        } header: { Label(Self.names[h.kind]!.0, systemImage: Self.names[h.kind]!.1) }
+                    }
+                }
+                .navigationTitle("Ayuda").navigationBarTitleDisplayMode(.inline)
+                .confirmationDialog("¿Ver la solución?", isPresented: $revealing, titleVisibility: .visible) { Button("Ver la solución") { ask(.solution) } } message: { Text("El ejercicio quedará marcado para repasar.") }
+            }
+        }
+        .safeAreaInset(edge: .bottom) { Button("Volver al examen") { dismiss() }.buttonStyle(.borderedProminent).padding() }
+        .onDisappear { working?.cancel() }
+    }
+
+    private func ask(_ k: ExamHelp.Kind) {
+        error = nil
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        working = Task {
+            do { try await study.help(id, number, k, question: k == .solution ? "" : q); if !Task.isCancelled { question = "" } }
+            catch is CancellationError {} catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            if !Task.isCancelled { working = nil }
+        }
     }
 }
 

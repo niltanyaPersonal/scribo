@@ -276,10 +276,12 @@ struct ExamsView: View {
         }
     }
 
+    private func left(_ e: Exam) -> String { let m = Int((e.remaining() / 60).rounded(.up)); return m > 0 ? "Quedan \(m) min" : "Tiempo agotado" }
+
     private func status(_ e: Exam) -> String {
         if let w = study.working[e.id] { return w }
         if let g = e.grade { return "Último simulacro: \(Expression.format((g * 10).rounded() / 10))" }
-        if e.isRunning { return "Simulacro en marcha" }
+        if e.isRunning { return e.paused == nil ? "Examen en marcha" : "A medias. " + left(e) }
         return e.questions.isEmpty ? "Sin simulacro" : e.finished != nil ? "Simulacro por corregir" : "Simulacro preparado"
     }
 }
@@ -361,17 +363,17 @@ struct ExamDetail: View {
                 if let w = study.working[id] {
                     Section { HStack { ProgressView(); Text(w) } } footer: { Text("Puedes salir de aquí y seguir con otra cosa.") }
                 } else if e.isRunning {
-                    Section("Simulacro en marcha") {
-                        Button("Seguir escribiendo", systemImage: "pencil.line") { open(e) }
-                        Button("Entregar y corregir", systemImage: "checkmark") { study.change(id) { $0.finished = Date() }; study.mark(id) }
-                    }
+                    Section {
+                        Button("Seguir con el examen", systemImage: "pencil.line") { open(e) }.font(.headline)
+                        Button("Finalizar y corregir", systemImage: "checkmark") { study.finish(id) }
+                    } header: { Text(e.paused == nil ? "Examen en marcha" : "Examen a medias") } footer: { Text("El reloj está parado mientras no tengas abierto el cuaderno del examen.") }
                 } else {
                     if !e.questions.isEmpty, e.finished == nil {
                         Section {
                             Text("\(e.questions.count) preguntas preparadas, \(Expression.format(e.questions.reduce(0) { $0 + $1.points })) puntos.")
                             Stepper("Tiempo: \(e.minutes) min", value: Binding(get: { e.minutes }, set: { m in study.change(id) { $0.minutes = m } }), in: 5...240, step: 5)
                             Button("Empezar ahora", systemImage: "play.fill") { if study.start(id) != nil, let n = study.exam(id) { open(n) } }.font(.headline)
-                        } header: { Text("Simulacro listo") } footer: { Text("Se crea un cuaderno con una página por pregunta. El reloj empieza al tocar el botón.") }
+                        } header: { Text("Simulacro listo") } footer: { Text("Se crea un cuaderno para contestar a mano. El reloj empieza al tocar el botón. Puedes dejarlo a medias y pedir ayuda cuando te encalles.") }
                     }
                     if e.finished != nil { results(e) }
                     prepare(e)
@@ -392,10 +394,18 @@ struct ExamDetail: View {
         Section {
             if ai.isConfigured {
                 TextField("Temas concretos (opcional): integrales, matrices…", text: $topics, axis: .vertical)
-                Stepper("\(count) preguntas", value: $count, in: 2...10)
+                let titles: (UUID) -> String? = { library.documents[$0]?.title }, models = e.practice(title: titles), format = e.formatDoc(title: titles)
+                if !models.isEmpty {
+                    Picker("Mismo formato que", selection: Binding<UUID?>(get: { format }, set: { f in study.change(id) { $0.free = f == nil; $0.format = f } })) {
+                        ForEach(models, id: \.self) { Text(titles($0) ?? "").tag(UUID?.some($0)) }
+                        Text("Formato libre").tag(UUID?.none)
+                    }
+                }
+                if format == nil { Stepper("\(count) preguntas", value: $count, in: 2...10) }
+                else if e.layoutOf == format, let l = e.layout { Text("\(l.count == 1 ? "1 ejercicio" : "\(l.count) ejercicios"): " + zip(l, ExamPart.points(l)).map { "\($0.type) (\(Expression.format($1)) p.)" }.joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary) }
                 Button(e.questions.isEmpty ? "Preparar simulacro" : "Preparar otro simulacro", systemImage: "sparkles") { study.prepare(id, topics: topics.trimmingCharacters(in: .whitespacesAndNewlines), count: count) }
             } else { Text("Para preparar y corregir simulacros, activa la IA en Ajustes → IA en tu PC.").foregroundStyle(.secondary) }
-        } header: { Text("Simulacro") } footer: { Text(e.questions.isEmpty ? "La IA reparte las preguntas por todo el temario y sigue el estilo de tus PEC. Cuenta con un minuto o dos por cada par de preguntas." : "Sustituye las preguntas y notas del anterior. Su cuaderno se conserva.") }
+        } header: { Text("Simulacro") } footer: { Text(e.questions.isEmpty ? "La IA estudia el formato del examen o la PEC que elijas y redacta uno nuevo igual, con el contenido de tus recursos. Cuenta con uno o dos minutos por ejercicio." : "Sustituye las preguntas y notas del anterior. Su cuaderno se conserva.") }
     }
 
     @ViewBuilder private func results(_ e: Exam) -> some View {
@@ -417,8 +427,9 @@ struct ExamDetail: View {
             Section("Pregunta \(i + 1)\(q.topic.isEmpty ? "" : ": \(q.topic)")") {
                 Text(q.prompt)
                 if let f = q.feedback { Text(f).foregroundStyle(.secondary) }
+                if let h = q.helps, !h.isEmpty { Label(q.sawSolution ? "Viste la solución" : h.count == 1 ? "Con 1 ayuda" : "Con \(h.count) ayudas", systemImage: "lifepreserver").font(.footnote).foregroundStyle(.secondary) }
                 Stepper("Nota: \(q.score.map { Expression.format(($0 * 10).rounded() / 10) } ?? "sin poner")", value: Binding(get: { q.score ?? 0 }, set: { v in study.change(id) { $0.questions[i].score = v } }), in: 0...10, step: 0.5)
-                DisclosureGroup("Solución") { Text(q.solution).textSelection(.enabled) }
+                DisclosureGroup("Solución") { Text(q.solution).textSelection(.enabled); if q.unchecked == true { Label("La IA no ha podido comprobar esta solución. Contrástala con tus apuntes.", systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange) } }
                 if let s = q.source { Button("Ir a los apuntes", systemImage: "arrow.up.right.square") { close(); library.jump(to: s) } }
             }
         }

@@ -7,6 +7,13 @@
 
 El PC debe estar encendido y sin suspender. Al cerrar la ventana no hay IA ni copias. **Abrir siempre con Windows.bat** la abre minimizada al encender el PC.
 
+## Carpetas de asignaturas
+
+1. Abre **Elegir carpetas de asignaturas.bat** y añade las carpetas que quieras tener a mano.
+2. En el iPad: Scribo → botón + → **Traer carpetas de mi PC**, marca lo que quieras y pulsa Traer.
+
+Scribo solo lee esas carpetas: no cambia ni borra nada en ellas. Llegan PDF, imágenes, texto y código. Los Word y PowerPoint se convierten en PDF con el Office de este PC, trabajando sobre una copia; el PDF queda guardado en `%LOCALAPPDATA%\ScriboIA\convertidos`. Si junto a un Word hay un PDF con el mismo nombre, solo se trae el PDF. Vídeos, Excel y ZIP no se traen.
+
 ## Copias
 
 Una al día, en la carpeta `Copias de Scribo` de tu usuario. Cada una se comprueba entera antes de darla por buena. Se conservan las tres últimas, una por día de los últimos 14 días con copia y una por mes de los últimos 12. No se toca ningún otro archivo de esa carpeta.

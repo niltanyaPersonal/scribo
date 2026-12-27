@@ -27,13 +27,17 @@ El simulador no reproduce presión, inclinación, latencia ni rechazo de la palm
 
 **PDF.** Importar desde Archivos o Compartir, anotar, buscar en su texto y exportar cuaderno, página o imagen. Se conserva el original.
 
+**Carpetas.** Traer carpetas enteras del PC, con sus subcarpetas, o de la app Archivos. Repetir la importación no duplica y señala lo que ha cambiado. Word y PowerPoint se convierten en el PC.
+
+**Resúmenes.** Un cuaderno de resumen editable por cada módulo elegido, leyendo todas sus páginas por partes.
+
 **Datos.** Autoguardado, recuperación, copia completa en ZIP con restauración verificada, cuaderno suelto `.scribo` y sincronización opcional con una carpeta.
 
 **Estudio.** Gráficas de hasta cinco funciones, calculadora, fórmulas LaTeX, bloques de código con colores en once lenguajes, líneas de tiempo y mapas conceptuales. Son objetos: se mueven, escalan y vuelven a editar. Modo diagrama (endereza al dibujar) y «Enderezar diagrama» sobre una selección. Diccionario y traducción de Apple. Grabación de clases.
 
 **Repaso.** Tapar zonas con el lápiz o todos los textos de una lámina, tarjetas a mano o preparadas por la IA, y repetición espaciada (familia SM-2) que se adelanta si hay examen.
 
-**Exámenes.** Fecha, cuadernos y temas; simulacro preparado por la IA en un cuaderno con una página por pregunta y reloj; corrección sobre la foto de cada respuesta, con nota editable y temas que repasar.
+**Exámenes.** Copian el formato del examen o la PEC elegidos (ejercicios, apartados, puntos y duración) con contenido de los recursos; cada solución se obtiene resolviendo el ejercicio aparte. También en formato libre, con preguntas repartidas por todo el temario. Se pueden dejar a medias con el reloj parado, pedir pistas, el siguiente paso, la teoría o la solución, y finalizar y corregir desde el propio cuaderno; simulacro preparado por la IA en un cuaderno con una página por pregunta y reloj; corrección sobre la foto de cada respuesta, con nota editable y temas que repasar.
 
 **Encontrar.** Preguntar a varios cuadernos (búsqueda local BM25 y respuesta de la IA con páginas citadas), enlaces entre páginas, índice automático insertable y palabras encontradas resaltadas.
 
@@ -62,6 +66,8 @@ El simulador no reproduce presión, inclinación, latencia ni rechazo de la palm
 | Resaltar una palabra manuscrita | La posición la da Vision, que lee peor la letra que el buscador. | Lleva a la página y avisa si no puede señalar el sitio. |
 | Copia diaria | iPadOS no deja a la app trabajar cuando quiera. | Se hace al usar Scribo, con el PC encendido y su ventana abierta. No usa datos móviles. |
 | Tarjetas y exámenes en la carpeta de iCloud | La sincronización va por cuadernos. | Entran en las copias completas, en el PC o en ZIP. |
+| Exámenes de asignaturas largas | A la IA del PC le caben unas pocas páginas cada vez. | Cada simulacro lee zonas al azar de todo el temario: al repetirlo cambian. |
+| Excel, vídeos y ZIP | No se importan. | Guardar el Excel como PDF. |
 | PDF con contraseña | No se pide la contraseña. | Importar una copia sin protección. |
 | Copias de más de 4 GB | Límite del ZIP clásico. | Exportar cuadernos por separado. |
 

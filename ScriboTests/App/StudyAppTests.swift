@@ -129,6 +129,63 @@ final class StudyAppTests: XCTestCase {
         library.purge([d.id, nb])
     }
 
+    func testExamWithTheFormatOfAPEC() async throws {
+        try await server()
+        let theory = try notebook(), pec = try notebook()
+        library.mutate(pec.id) { $0.title = "PEC2 enunciado" }
+        let e = Exam(title: "Final", docs: [theory.id, pec.id])
+        study.update { $0.exams = [e] }
+        study.prepare(e.id, topics: "", count: 5)
+        let prepared = await until { self.study.working[e.id] == nil }
+        XCTAssertTrue(prepared)
+        XCTAssertNil(study.failures[e.id])
+        var x = try XCTUnwrap(study.exam(e.id))
+        XCTAssertEqual(x.questions.map(\.points), [2.5, 7.5], "No sigue el reparto de la PEC")
+        XCTAssertEqual(x.minutes, 90)
+        XCTAssertEqual(x.questions[0].source?.doc, theory.id, "El contenido tiene que salir de los recursos")
+        show(NavigationStack { ExamDetail(id: e.id) {} }); await wait(1); shot("examen-formato")
+        let nb = try XCTUnwrap(study.start(e.id))
+        x = try XCTUnwrap(study.exam(e.id))
+        let pages = try XCTUnwrap(library.documents[nb]?.pages)
+        XCTAssertGreaterThan(pages.count, 2, "El enunciado largo no deja sitio para contestar")
+
+        // A medias: al salir se para el reloj y al volver sigue.
+        var (m, _) = try await editor(nb)
+        shot("examen-barra")
+        XCTAssertNil(study.exam(e.id)?.paused)
+        window.rootViewController = nil
+        let paused = await until(5) { self.study.exam(e.id)?.paused != nil }
+        XCTAssertTrue(paused, "Salir del examen no para el reloj")
+        library.close(m.session)
+        (m, _) = try await editor(nb)
+        let resumed = await until(5) { self.study.exam(e.id)?.paused == nil }
+        XCTAssertTrue(resumed)
+
+        // Ayuda: sin nada escrito y después con foto de lo escrito.
+        try await study.help(e.id, 0, .hint, question: "No sé empezar")
+        XCTAssertEqual(study.exam(e.id)?.questions[0].helps?.last?.text, "Sin foto: empieza por derivar.")
+        var s = m.session.state(pages[0].id)
+        let ink = (0...30).map { PKStrokePoint(location: CGPoint(x: 100 + CGFloat($0) * 8, y: 400), timeOffset: Double($0) * 0.01, size: CGSize(width: 4, height: 4), opacity: 1, force: 1, azimuth: 0, altitude: 1) }
+        s.drawing = PKDrawing(strokes: [PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: ink, creationDate: Date()))])
+        m.session.update(pages[0].id, to: s)
+        try await study.help(e.id, 0, .step, question: "")
+        XCTAssertEqual(study.exam(e.id)?.questions[0].helps?.last?.text, "Con foto: mira el exponente.")
+        try await study.help(e.id, 1, .solution, question: "")
+        show(ExamHelpSheet(id: e.id, number: 0)); await wait(1); shot("examen-ayuda")
+        window.rootViewController = nil
+        library.close(m.session)
+
+        study.finish(e.id)
+        let marked = await until { self.study.working[e.id] == nil && self.study.exam(e.id)?.grade != nil }
+        XCTAssertTrue(marked, study.failures[e.id] ?? "")
+        x = try XCTUnwrap(study.exam(e.id))
+        XCTAssertEqual(x.questions.map(\.score), [7, 0])
+        XCTAssertEqual(x.weak.count, 1)
+        show(NavigationStack { ExamDetail(id: e.id) {} }); await wait(1); shot("examen-corregido")
+        window.rootViewController = nil
+        library.purge([theory.id, pec.id, nb])
+    }
+
     func testCardsAndQuestionsFromNotes() async throws {
         try await server()
         let d = try notebook()

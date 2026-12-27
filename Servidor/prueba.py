@@ -39,6 +39,7 @@ class Pruebas(unittest.TestCase):
         self.assertEqual(s.limpiar("codigo", "Aquí va:\n```python\nx = 1\n```")[0:2], ("x = 1", "python"))
         self.assertEqual(s.limpiar("formula", "$$\\frac{1}{2}$$")[0], "\\frac{1}{2}")
         self.assertEqual(s.limpiar("explicar", "Es $x^2 \\cdot \\frac{x^{n+1}}{n+1}$, \\, \\sin(x) y \\sqrt{x + 1}")[0], "Es x² · (x^(n+1))/(n+1), sin(x) y √(x + 1)")
+        self.assertEqual(s.limpiar("resumen", "# Ve´rtices\n- 0 \\le g(v) \\leq n, A' \\subseteq A, ∑_{v \\in V} g_{ij}, a \\leftrightarrow b")[0], "# Vértices\n- 0 ≤ g(v) ≤ n, A' ⊆ A, ∑_(v ∈ V) g_ij, a ↔ b")
         self.assertEqual(s.limpiar("explicar", "Cuesta 5$ y 6$ más")[0], "Cuesta 5$ y 6$ más")
 
     def test_todas_las_tareas_tienen_instrucciones_validas(self):
@@ -144,6 +145,21 @@ class Pruebas(unittest.TestCase):
             id_ = self.pedir("POST", "/encargar", b"{}")[1]["trabajo"]
             self.pedir("POST", "/cancelar/" + id_, b"{}")
             self.assertTrue(visto.wait(3))
+
+    def test_ejercicio_con_sus_apartados(self):
+        d = {"contexto": "Un grafo $K_8$.", "lista": [{"pregunta": "a) Calcula x.", "puntos": 1, "solucion": "7"}, {"pregunta": "Demuestra.", "puntos": 3, "solucion": "Por \\chi."}], "tema": "t", "pagina": 2}
+        x = s.ordenar("ejercicio", json.dumps(d), 2.5)[0]
+        self.assertEqual(x["enunciado"], "Un grafo K_8.\n\na) (0,62 p.) Calcula x.\n\nb) (1,88 p.) Demuestra.")
+        self.assertEqual(x["solucion"], "a) 7\nb) Por χ.")
+        d["lista"] = d["lista"][:1]
+        self.assertEqual(s.ordenar("ejercicio", json.dumps(d), 2.5)[0]["enunciado"], "Un grafo K_8.\n\nCalcula x.")
+        self.assertIn("∀", s.ordenar("comprobar", '{"valido":true,"solucion":"\\forall x"}')[0]["solucion"])
+        self.assertFalse(s.ordenar("comprobar", '{"valido":false,"solucion":"x"}')[0]["valido"])
+        self.assertRaises(s.Fallo, s.ordenar, "ejercicio", '{"contexto":"x","lista":[]}')
+
+    def test_formato_descarta_lo_incompleto(self):
+        f = s.ordenar("formato", '{"minutos":90,"lista":[{"titulo":"1","descripcion":"d","puntos":25,"apartados":4,"tipo":"x"},{"titulo":""},{"titulo":"2","descripcion":"d","puntos":"no"}]}')
+        self.assertEqual([(x["titulo"], x["puntos"], x["apartados"], x["minutos"]) for x in f], [("1", 25, 4, 90), ("2", 0, 0, 90)])
 
     def test_datos_del_modelo_se_comprueban(self):
         t = '{"lista":[{"pregunta":"¿$x^2$?","respuesta":"a","pagina":2},{"pregunta":"","respuesta":"b","pagina":1},"nada",{"pregunta":"c"}]}'

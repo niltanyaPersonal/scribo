@@ -62,6 +62,14 @@ final class StudyTests: XCTestCase {
         XCTAssertNil(e.grade)
         e.started = t0
         XCTAssertEqual(e.remaining(t0.addingTimeInterval(600)), 1200)
+        // Dejarlo a medias diez días no gasta tiempo.
+        e.pause(t0.addingTimeInterval(600))
+        e.pause(t0.addingTimeInterval(900))
+        XCTAssertEqual(e.remaining(t0.addingTimeInterval(864_000)), 1200)
+        e.resume(t0.addingTimeInterval(864_000))
+        XCTAssertEqual(e.remaining(t0.addingTimeInterval(864_060)), 1140)
+        e.questions[0].helps = [ExamHelp(kind: .solution, text: "x")]
+        XCTAssertEqual(Set(e.weak.map(\.topic)), ["A", "B"])
     }
 
     func testStudySurvivesAndDamageIsNotSilentlyReplaced() throws {

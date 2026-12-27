@@ -194,6 +194,10 @@ extension StudyModel {
                 }
                 guard !s.isEmpty else { throw Assistant.Failure(errorDescription: "Esos cuadernos no tienen texto reconocido todavía.") }
                 let models = await Self.sources(Array(e.practice { LibraryModel.shared.documents[$0]?.title }))
+                if let f = e.formatDoc(title: { LibraryModel.shared.documents[$0]?.title }) {
+                    try await prepareLike(f, exam: e, theory: s, models: models, topics: topics)
+                    return
+                }
                 var q: [ExamQuestion] = []
                 // A la IA no le cabe una asignatura entera: cada par de preguntas sale de dos zonas distintas del temario.
                 let groups = Self.examGroups(s, count: count)
@@ -201,16 +205,87 @@ extension StudyModel {
                     if groups.count > 1 { working[id] = "Preparando el simulacro… parte \(n + 1) de \(groups.count)" }
                     let done = q.map(\.topic).filter { !$0.isEmpty }.joined(separator: ", ")
                     let ask = [topics.isEmpty ? "" : "Céntrate en: \(topics).", done.isEmpty ? "" : "Ya hay preguntas sobre: \(done). Elige otra cosa."].filter { !$0.isEmpty }.joined(separator: " ")
-                    let a = try await Assistant.shared.ask(.examen, text: Self.prompt(g.sources, limit: 11_000), question: ask, language: language, count: g.count, model: await Self.example(models, like: g.sources))
+                    let a = try await Assistant.shared.ask(.examen, text: Self.prompt(g.sources, limit: 11_000), question: ask, language: language, count: g.count, model: await Self.example(models, like: g.sources.map(\.text).joined(separator: " ")))
                     q += (a.datos ?? []).prefix(g.count).compactMap { x -> ExamQuestion? in
                         guard let p = x.enunciado, let r = x.solucion else { return nil }
                         return ExamQuestion(prompt: p, solution: r, topic: x.tema ?? "", points: x.puntos ?? 1, source: Self.at(g.sources, x.pagina)?.page)
                     }
                 }
                 guard !q.isEmpty else { throw Assistant.Failure(errorDescription: "La IA no ha preparado ninguna pregunta. Prueba otra vez.") }
-                change(id) { $0.questions = q; $0.started = nil; $0.finished = nil; $0.notebook = nil }
+                change(id) { $0.renew(q) }
             } catch { failures[id] = error.localizedDescription }
         }
+    }
+
+    /// Copia el formato de un examen o una PEC: primero estudia su estructura y luego redacta cada ejercicio con material distinto.
+    private func prepareLike(_ f: UUID, exam e: Exam, theory s: [Source], models: [Source], topics: String) async throws {
+        let id = e.id, original = models.filter { $0.page.doc == f }
+        var layout = e.layoutOf == f ? e.layout ?? [] : [], minutes = 0
+        if layout.isEmpty {
+            guard !original.isEmpty else { throw Assistant.Failure(errorDescription: "El examen de modelo no tiene texto reconocido todavía.") }
+            var lists: [[ExamPart]] = [], lastError: Error?
+            // Cuatro trozos dan para unas 20 páginas de examen.
+            let chunks = StudyText.chunks(original.map(\.text.count), limit: 11_000).prefix(4)
+            for (n, c) in chunks.enumerated() {
+                working[id] = "Estudiando el formato de «\(original[0].title)»…" + (chunks.count > 1 ? " \(n + 1) de \(chunks.count)" : "")
+                // Una portada o una hoja de respuestas no tiene preguntas: no es un fallo si otras sí.
+                do {
+                    let a = try await Assistant.shared.ask(.formato, text: original[c].map(\.text).joined(separator: "\n\n"), question: lists.joined().isEmpty ? "" : "Este trozo continúa el examen. Ya se han descrito: " + lists.joined().map(\.title).joined(separator: ", ") + ".", language: language)
+                    lists.append((a.datos ?? []).compactMap { x in
+                        guard let t = x.titulo, let d = x.descripcion else { return nil }
+                        minutes = max(minutes, x.minutos ?? 0)
+                        return ExamPart(title: t, type: x.tipo ?? "", points: x.puntos ?? 0, parts: x.apartados ?? 0, description: d, topics: x.temas ?? "")
+                    })
+                } catch is CancellationError { throw CancellationError() } catch { lastError = error }
+            }
+            layout = Array(ExamPart.merge(lists).prefix(12))
+            guard !layout.isEmpty else { throw lastError ?? Assistant.Failure(errorDescription: "No encuentro las preguntas en ese documento.") }
+            let found = layout, time = minutes
+            change(id) { $0.layout = found; $0.layoutOf = f; if (10...300).contains(time) { $0.minutes = time } }
+        }
+        let points = ExamPart.points(layout)
+        var q: [ExamQuestion] = [], missing: [String] = []
+        for (n, p) in layout.enumerated() {
+            working[id] = "Redactando el ejercicio \(n + 1) de \(layout.count)…"
+            let about = [topics, p.topics, p.description].joined(separator: " ")
+            let material = await Self.material(s, about: about), sample = await Self.example(original, like: about, limit: 3_000)
+            let format = "Tipo: \(p.type). Apartados: \(p.parts == 0 ? "ninguno" : "\(p.parts)"). Vale \(Expression.format(points[n])) puntos sobre 10" + (p.points > 0 ? "; en el original, \(Expression.format(p.points)): conserva la proporción entre apartados" : "") + ".\n\(p.description)"
+            let done = q.map(\.topic).filter { !$0.isEmpty }.joined(separator: ", ")
+            let ask = [topics.isEmpty ? "" : "Céntrate en: \(topics).", done.isEmpty ? "" : "Ya hay ejercicios sobre: \(done). Elige otra cosa."].filter { !$0.isEmpty }.joined(separator: " ")
+            var made: ExamQuestion?, last: Error?
+            // Se redacta y después se resuelve a ciegas: así la solución no arrastra los errores de quien lo inventó.
+            for attempt in 0..<2 where made == nil {
+                do {
+                    let a = try await Assistant.shared.ask(.ejercicio, text: Self.prompt(material, limit: 9_000), question: ask, language: language, model: sample, format: format, parts: p.parts, value: points[n])
+                    guard let x = a.datos?.first, let t = x.enunciado, let r = x.solucion else { continue }
+                    var new = ExamQuestion(prompt: t, solution: r, topic: x.tema ?? "", points: points[n], source: Self.at(material, x.pagina)?.page)
+                    working[id] = "Comprobando la solución del ejercicio \(n + 1) de \(layout.count)…"
+                    do {
+                        let c = try await Assistant.shared.ask(.comprobar, text: "Ejercicio:\n" + t, language: language).datos?.first
+                        if c?.valido == false, attempt == 0 { working[id] = "Rehaciendo el ejercicio \(n + 1) de \(layout.count)…"; continue }
+                        if let good = c?.solucion, c?.valido != false { new.solution = good } else { new.unchecked = true }
+                    } catch is CancellationError { throw CancellationError() } catch { new.unchecked = true }
+                    made = new
+                } catch is CancellationError { throw CancellationError() } catch { last = error }
+            }
+            if let made { q.append(made) } else {
+                missing.append("\(n + 1)")
+                // Si falla el primero, lo normal es que el PC no esté disponible.
+                if q.isEmpty { throw last ?? Assistant.Failure(errorDescription: "La IA no ha preparado ninguna pregunta. Prueba otra vez.") }
+            }
+        }
+        change(id) { $0.renew(q) }
+        if !missing.isEmpty { failures[id] = "No se ha podido redactar el ejercicio \(missing.joined(separator: ", ")) del original. El resto está listo; puedes preparar otro simulacro." }
+    }
+
+    /// Páginas del temario que tratan de algo. Se varía entre las mejores para que dos simulacros no salgan iguales.
+    private static func material(_ s: [Source], about: String) async -> [Source] {
+        await Task.detached {
+            let best = SubjectSearch.rank(about, in: s.map { .init(ref: $0.page, text: $0.text) }, limit: 10).map(\.ref).shuffled().prefix(6)
+            if !best.isEmpty { return s.filter { best.contains($0.page) } }
+            let lengths = s.map(\.text.count)
+            return Array(s[StudyText.window(lengths, in: s.indices, limit: 9_000, at: .random(in: 0...1))])
+        }.value
     }
 
     /// Zonas del temario para cada grupo de preguntas. Si todo cabe de una vez, hay un solo grupo.
@@ -226,12 +301,12 @@ extension StudyModel {
     }
 
     /// Trozo de las PEC hechas que más se parece a esa parte del temario.
-    private static func example(_ models: [Source], like s: [Source]) async -> String {
+    private static func example(_ models: [Source], like text: String, limit: Int = 3_500) async -> String {
         guard !models.isEmpty else { return "" }
         return await Task.detached {
-            let best = SubjectSearch.rank(s.map(\.text).joined(separator: " "), in: models.map { .init(ref: $0.page, text: $0.text) }, limit: 2).map(\.ref)
+            let best = SubjectSearch.rank(text, in: models.map { .init(ref: $0.page, text: $0.text) }, limit: 2).map(\.ref)
             let used = models.filter { best.contains($0.page) }
-            return StudyText.sample((used.isEmpty ? Array(models.prefix(2)) : used).map(\.text), limit: 3_500)
+            return StudyText.sample((used.isEmpty ? Array(models.prefix(2)) : used).map(\.text), limit: limit)
         }.value
     }
 
@@ -244,11 +319,13 @@ extension StudyModel {
         doc.pages = []
         var contents: [(UUID, PageContent)] = []
         for (i, q) in e.questions.enumerated() {
-            let page = PageInfo(size: size, template: PageTemplate(kind: .grid, spacing: 18))
-            let t = TextContent(text: "\(i + 1). \(q.prompt)  (\(Expression.format(q.points)) p.)", size: 14, bold: true), w = size.width - 72, h = TextStyle.height(t, width: w)
-            contents.append((page.id, PageContent(elements: [PageElement(center: CGPoint(x: size.width / 2, y: 28 + h / 2), size: CGSize(width: w, height: h), locked: true, kind: .text(t))])))
-            doc.pages.append(page)
-            e.questions[i].sheet = page.id
+            let sheets = Self.sheets("Ejercicio \(i + 1)  (\(Expression.format(q.points)) puntos)", q.prompt, size)
+            for (n, elements) in sheets.enumerated() {
+                let page = PageInfo(size: size, template: PageTemplate(kind: .grid, spacing: 18))
+                contents.append((page.id, PageContent(elements: elements)))
+                doc.pages.append(page)
+                if n == 0 { e.questions[i].sheet = page.id }
+            }
         }
         do {
             // Guardar el cuaderno crea sus carpetas: va antes que las páginas.
@@ -259,9 +336,76 @@ extension StudyModel {
         e.notebook = doc.id
         e.started = Date()
         e.finished = nil
-        for i in e.questions.indices { e.questions[i].score = nil; e.questions[i].feedback = nil }
+        e.paused = nil
+        for i in e.questions.indices { e.questions[i].score = nil; e.questions[i].feedback = nil; e.questions[i].helps = nil }
         change(id) { $0 = e }
         return doc.id
+    }
+
+    /// Enunciado repartido en páginas, con sitio para contestar debajo o en una página más.
+    private static func sheets(_ title: String, _ prompt: String, _ size: CGSize) -> [[PageElement]] {
+        let width = size.width - 72, bottom = size.height - 36
+        var pages: [[PageElement]] = [[]], y: CGFloat = 28
+        func put(_ t: TextContent) {
+            let h = TextStyle.height(t, width: width)
+            pages[pages.count - 1].append(PageElement(center: CGPoint(x: size.width / 2, y: y + h / 2), size: CGSize(width: width, height: h), locked: true, kind: .text(t)))
+            y += h
+        }
+        put(TextContent(text: title, size: 15, bold: true))
+        var block = TextContent(text: "", size: 13)
+        for line in prompt.components(separatedBy: "\n").flatMap(Summaries.pieces) {
+            var next = block
+            next.text += (block.text.isEmpty ? "" : "\n") + line
+            if y + TextStyle.height(next, width: width) <= bottom { block = next; continue }
+            if !block.text.isEmpty { put(block) }
+            pages.append([])
+            y = 28
+            block.text = line
+        }
+        if !block.text.isEmpty { put(block) }
+        if y > size.height * 0.5 { pages.append([]) }
+        return pages
+    }
+
+    /// Fotos de lo contestado en una pregunta, sin las páginas en blanco.
+    func answer(_ e: Exam, _ n: Int) async throws -> [Data] {
+        let library = LibraryModel.shared
+        library.flushAll()
+        guard let nb = e.notebook, let doc = library.documents[nb], let first = doc.pages.firstIndex(where: { $0.id == e.questions[n].sheet }) else { throw Assistant.Failure(errorDescription: "Falta la página de la pregunta \(n + 1). Ponle tú la nota.") }
+        let sheets = Set(e.questions.compactMap(\.sheet)), loader = AssetLoader(doc: nb, store: library.store)
+        // Las páginas de detrás, hasta la siguiente pregunta, son continuación de la respuesta.
+        let pages = [doc.pages[first]] + doc.pages[(first + 1)...].prefix { !sheets.contains($0.id) }
+        return try await Task.detached(priority: .userInitiated) { () throws -> [Data] in
+            let states = try pages.map { ($0, try PDFService.load($0, loader)) }.filter { !$0.1.drawing.strokes.isEmpty || $0.1.elements.contains { !$0.locked } }
+            // Más páginas, más pequeñas: a la IA le cabe una cantidad fija de imagen. A partir de tres se juntan.
+            let images = states.map { PageRenderer.image($0.0, $0.1, loader, scale: 2) }
+            let groups = images.count <= 3 ? images : stride(from: 0, to: images.count, by: (images.count + 2) / 3).compactMap { UIImage.stacked(Array(images[$0..<min($0 + (images.count + 2) / 3, images.count)])) }
+            return groups.compactMap { $0.jpegForAssistant(side: groups.count == 1 ? 2000 : groups.count == 2 ? 1500 : 1250) }
+        }.value
+    }
+
+    /// Ayuda en una pregunta a partir de lo que ya hay escrito. Queda apuntada en el examen.
+    func help(_ id: UUID, _ n: Int, _ kind: ExamHelp.Kind, question: String) async throws {
+        guard let e = exam(id), e.questions.indices.contains(n) else { return }
+        let q = e.questions[n]
+        var text = q.solution
+        if kind != .solution {
+            let photos = try await answer(e, n)
+            var notes = ""
+            if let s = q.source { notes = await Self.sources([s.doc], pages: [s.page]).first?.text ?? "" }
+            let before = (q.helps ?? []).suffix(3).map(\.text).joined(separator: "\n")
+            let body = ["Enunciado: " + q.prompt, "Solución de referencia: " + q.solution, notes.isEmpty ? "" : "Apuntes: " + notes.prefix(3_500), before.isEmpty ? "" : "Ayudas que ya ha recibido, no las repitas: " + before,
+                        photos.isEmpty ? "El estudiante todavía no ha escrito nada." : ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            let job: Assistant.Job = kind == .hint ? .ayudaPista : kind == .step ? .ayudaPaso : .ayudaIdea
+            text = try await Assistant.shared.ask(job, text: body, image: photos.first, more: Array(photos.dropFirst()), question: question, language: language).texto
+        }
+        change(id) { x in if x.questions.indices.contains(n), x.questions[n].id == q.id { x.questions[n].helps = (x.questions[n].helps ?? []) + [ExamHelp(kind: kind, question: question, text: text)] } }
+    }
+
+    /// Entrega el examen y lo corrige si el PC está configurado.
+    func finish(_ id: UUID) {
+        change(id) { $0.resume(); $0.finished = Date() }
+        if Assistant.shared.isConfigured { mark(id) }
     }
 
     /// Corrige las preguntas que falten; si se corta, se puede retomar.
@@ -271,30 +415,24 @@ extension StudyModel {
         failures[id] = nil
         Task {
             defer { working[id] = nil }
-            let library = LibraryModel.shared
-            library.flushAll()
-            guard let doc = library.documents[nb] else { failures[id] = "El cuaderno del simulacro ya no está."; return }
-            let loader = AssetLoader(doc: nb, store: library.store), sheets = Set(e.questions.compactMap(\.sheet))
+            guard LibraryModel.shared.documents[nb] != nil else { failures[id] = "El cuaderno del simulacro ya no está."; return }
             for (n, q) in e.questions.enumerated() where q.score == nil {
                 working[id] = "Corrigiendo la pregunta \(n + 1) de \(e.questions.count)…"
                 do {
-                    guard let first = doc.pages.firstIndex(where: { $0.id == q.sheet }) else { throw Assistant.Failure(errorDescription: "Falta la página de la pregunta \(n + 1). Ponle tú la nota.") }
-                    // Las páginas añadidas detrás son continuación de la respuesta.
-                    let extra = doc.pages[(first + 1)...].prefix { !sheets.contains($0.id) }.prefix(2)
-                    let pages = [doc.pages[first]] + Array(extra)
-                    let image = try await Task.detached(priority: .userInitiated) { () throws -> UIImage? in
-                        let states = try pages.map { ($0, try PDFService.load($0, loader)) }
-                        guard states.contains(where: { !$0.1.drawing.strokes.isEmpty || $0.1.elements.contains { !$0.locked } }) else { return nil }
-                        return UIImage.stacked(states.map { PageRenderer.image($0.0, $0.1, loader, scale: 2) })
-                    }.value
-                    guard let image else { change(id) { $0.questions[n].score = 0; $0.questions[n].feedback = "En blanco." }; continue }
-                    let a = try await Assistant.shared.ask(.calificar, text: "Pregunta: \(q.prompt)\n\nSolución de referencia: \(q.solution)", image: image.jpegForAssistant(side: 2000), language: language)
+                    let photos = try await answer(e, n)
+                    guard let first = photos.first else { change(id) { $0.questions[n].score = 0; $0.questions[n].feedback = "En blanco." }; continue }
+                    let a = try await Assistant.shared.ask(.calificar, text: "Pregunta: \(q.prompt)\n\nSolución de referencia: \(q.solution)", image: first, more: Array(photos.dropFirst()), language: language)
                     guard let r = a.datos?.first, let score = r.nota else { throw Assistant.Failure(errorDescription: "La IA no ha puesto nota.") }
                     change(id) { x in if x.questions.indices.contains(n) { x.questions[n].score = score; x.questions[n].feedback = r.comentario } }
                 } catch { failures[id] = error.localizedDescription; return }
             }
         }
     }
+}
+
+extension Exam {
+    /// Preguntas nuevas: el simulacro anterior deja de contar, pero su cuaderno sigue en la biblioteca.
+    mutating func renew(_ q: [ExamQuestion]) { questions = q; started = nil; finished = nil; paused = nil; notebook = nil }
 }
 
 extension UIImage {
