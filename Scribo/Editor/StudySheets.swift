@@ -282,7 +282,7 @@ struct ExamBar: View {
             Button("Ayuda", systemImage: "lifepreserver", action: help)
             Button("Finalizar") { empty = blank(); asking = true }.fontWeight(.semibold)
         }
-        .padding(.horizontal, 16).padding(.vertical, 6).background(.regularMaterial, in: Capsule())
+        .padding(.horizontal, 16).padding(.vertical, 6).fixedSize().background(.regularMaterial, in: Capsule())
         .confirmationDialog("¿Finalizar el examen?", isPresented: $asking, titleVisibility: .visible) {
             Button("Finalizar y corregir", action: finish)
             Button("Seguir con el examen", role: .cancel) {}
