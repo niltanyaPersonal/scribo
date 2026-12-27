@@ -2,15 +2,18 @@
 
 ## Verificación
 
-| Comprobación (versión `fabcd97`, 27-12-2026) | Resultado |
+| Comprobación (versión `4a095ae`, 27-12-2026) | Resultado |
 |---|---|
 | Compilación para iPad con Xcode 27.1 | Correcta |
-| 49 pruebas de núcleo, tinta, PDF, guardado y editor, en simulador de iPad | Superadas |
-| Prueba de uso real en simulador: crear, escribir con cinco tintas, cierre forzado y reabrir | Superada |
-| Retraso del autoguardado en el simulador | Algo más de 1 s tras el primer cambio |
-| **Uso en un iPad con Apple Pencil** | **Pendiente** |
+| 85 pruebas en simulador de iPad y una de uso real (escribir, cierre forzado, reabrir) | Superadas |
+| Copia completa: enviar al servidor, verificar, descargar, restaurar y comparar, en simulador | Superada |
+| Simulacro completo con una IA de mentira: preparar, escribir, corregir y poner nota | Superado |
+| Servidor: 12 pruebas, y 300 MB de ida y vuelta por Tailscale en el mismo PC | Superadas |
+| IA real con apuntes tecleados: preguntar, tarjetas, examen y paso a paso | Un caso de cada; soluciones correctas |
+| Versión `fabcd97` en el iPad de Nil | Instalada y en uso |
+| **Esta versión en el iPad: Pencil, letra real, calendario, avisos y copia por wifi** | **Pendiente** |
 
-En la versión anterior, dos pruebas no encontraron la página guardada a los 2 s. Se subió la prioridad del guardado y la prueba pasó a esperar hasta 10 s; la causa más probable es la baja prioridad con la máquina cargada, pero no se ha demostrado.
+En una versión anterior, dos pruebas no encontraron la página guardada a los 2 s. Se subió la prioridad del guardado y la prueba pasó a esperar hasta 10 s; la causa más probable es la baja prioridad con la máquina cargada, pero no se ha demostrado.
 
 El simulador no reproduce presión, inclinación, latencia ni rechazo de la palma. Lo que no aparece en la tabla está escrito, pero no comprobado.
 
@@ -64,7 +67,7 @@ El simulador no reproduce presión, inclinación, latencia ni rechazo de la palm
 
 ## Pendiente
 
-1. Primera prueba en un iPad real con Apple Pencil.
+1. Probar esta versión en el iPad y la corrección de exámenes con letra real.
 2. Ajuste fino con el Apple Pencil: umbrales de formas, avance de la ventana ampliada y tamaño de los tiradores.
 3. Medir memoria y fluidez con un PDF de más de 300 páginas.
 4. Guías de alineación entre objetos (ahora solo se ajustan los ángulos).
