@@ -101,8 +101,7 @@ struct EditorView: View {
             }
             .overlay(alignment: .bottom) { contextBar.padding(.bottom, model.magnifier ? 320 : prefs.value.toolbar == .bottom ? 78 : 14) }
             .overlay(alignment: .top) {
-                VStack(spacing: 8) {
-                    if let e = study.data.exams.first(where: { $0.isRunning && $0.notebook == session.document.id }) { ExamClock(exam: e) { finish(e) } }
+                Group {
                     if let h = model.hint {
                         Text(h).font(.footnote).padding(.horizontal, 14).padding(.vertical, 8).background(.regularMaterial, in: Capsule())
                             .task(id: h) { try? await Task.sleep(nanoseconds: 3_500_000_000); if !Task.isCancelled { model.hint = nil } }
@@ -111,6 +110,12 @@ struct EditorView: View {
                 .padding(.top, prefs.value.toolbar == .top && !model.chromeHidden && !model.readOnly ? 74 : 14)
             }
             .overlay(alignment: prefs.value.leftHanded ? .bottomLeading : .bottomTrailing) { pageBadge }
+            // En la esquina libre: arriba taparía el enunciado.
+            .overlay(alignment: prefs.value.leftHanded ? .bottomTrailing : .bottomLeading) {
+                if let e = study.data.exams.first(where: { $0.isRunning && $0.notebook == session.document.id }) {
+                    ExamClock(exam: e) { finish(e) }.padding(14).padding(.bottom, model.magnifier ? 306 : 0)
+                }
+            }
             .navigationTitle(session.document.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { topBar }

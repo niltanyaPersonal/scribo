@@ -2,7 +2,7 @@
 
 ## Verificación
 
-| Comprobación (versión `4a095ae`, 27-12-2026) | Resultado |
+| Comprobación (versión del 27-12-2026) | Resultado |
 |---|---|
 | Compilación para iPad con Xcode 27.1 | Correcta |
 | 85 pruebas en simulador de iPad y una de uso real (escribir, cierre forzado, reabrir) | Superadas |
