@@ -1,3 +1,4 @@
+import AVFoundation
 import PDFKit
 import PencilKit
 import XCTest
@@ -63,6 +64,36 @@ final class InkTests: XCTestCase {
         var sum: CGFloat = 0
         for i in stride(from: 3, to: px.count, by: 4) { sum += CGFloat(px[i]) / 255 }
         return (sum / 40 / 2 * 100).rounded() / 100
+    }
+
+    /// Mismo formato que las grabaciones de clase. El fichero se guarda para probarlo con el servidor.
+    func testRecordingFormat() async throws {
+        let url = URL(fileURLWithPath: "/tmp/scribo-shots/voz.caf")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: url)
+        let r = try AVAudioRecorder(url: url, settings: Recorder.format)
+        XCTAssertTrue(r.prepareToRecord(), "El iPad no admite el formato de grabación")
+        r.stop()
+        try? FileManager.default.removeItem(at: url)
+        // Voz sintética: el simulador no tiene micrófono fiable.
+        let speech = AVSpeechSynthesizer(), text = AVSpeechUtterance(string: "Hoy vamos a hablar de la fotosíntesis. El examen será el quince de enero.")
+        text.voice = AVSpeechSynthesisVoice(language: "es-ES")
+        let done = expectation(description: "voz")
+        done.assertForOverFulfill = false
+        var file: AVAudioFile?
+        speech.write(text) { b in
+            guard let b = b as? AVAudioPCMBuffer, b.frameLength > 0 else { done.fulfill(); return }
+            if file == nil {
+                var f = Recorder.format
+                f[AVSampleRateKey] = b.format.sampleRate
+                file = try? AVAudioFile(forWriting: url, settings: f, commonFormat: b.format.commonFormat, interleaved: b.format.isInterleaved)
+            }
+            try? file?.write(from: b)
+        }
+        await fulfillment(of: [done], timeout: 40)
+        file = nil
+        let size = try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0
+        XCTAssertGreaterThan(size, 4000)
     }
 
     func testSessionAutosavesAndUndoes() throws {

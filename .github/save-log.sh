@@ -12,7 +12,7 @@ dir=$(mktemp -d)
   echo "=== pruebas"; grep -E "Test Case.*(passed|failed|skipped)|Executed|\*\*" "$log" 2>/dev/null || true
   echo "=== final"; tail -120 "$log" 2>/dev/null || true
 } > "$dir/log.txt"
-cp /tmp/scribo-shots/*.png "$dir/" 2>/dev/null || true
+cp /tmp/scribo-shots/*.png /tmp/scribo-shots/*.caf "$dir/" 2>/dev/null || true
 cd "$dir"
 git init -q -b "ci-log-$job"
 git add .

@@ -8,6 +8,8 @@ final class Recorder: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var recording: (doc: UUID, id: UUID, started: Date)?
     @Published private(set) var playing: UUID?
     @Published private(set) var paused = false
+    /// Unos 15 MB por hora: de sobra para voz.
+    nonisolated static let format: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 22050, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 32000]
     private var recorder: AVAudioRecorder?
     private var player: AVAudioPlayer?
     private weak var session: DocumentSession?
@@ -41,7 +43,7 @@ final class Recorder: NSObject, ObservableObject, AVAudioPlayerDelegate {
         // CAF y no M4A: si la app se cierra de golpe, lo grabado hasta entonces se puede abrir.
         let name = "\(UUID().uuidString).caf", url = s.store.assetURL(s.document.id, name)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let r = try AVAudioRecorder(url: url, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 22050, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 32000])
+        let r = try AVAudioRecorder(url: url, settings: Self.format)
         guard r.record() else { throw Assistant.Failure(errorDescription: "No se ha podido empezar a grabar.") }
         let now = Date()
         let item = Recording(asset: name, name: "Clase del " + now.formatted(.dateTime.day().month().hour().minute()), date: now)

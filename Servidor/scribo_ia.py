@@ -10,7 +10,7 @@ from pathlib import Path
 
 PUERTO = int(os.environ.get("SCRIBO_PUERTO", "11500"))
 OLLAMA = "http://127.0.0.1:11434"
-MODELO = os.environ.get("SCRIBO_MODELO", "gemma4:12b")
+MODELO = os.environ.get("SCRIBO_MODELO", "qwen3.5:9b")
 VOZ = os.environ.get("SCRIBO_VOZ", "large-v3-turbo")
 CARPETA = Path(os.environ.get("SCRIBO_DATOS", Path(os.environ.get("LOCALAPPDATA", Path.home())) / "ScriboIA"))
 MAX_PETICION, MAX_AUDIO, MAX_TEXTO = 20 << 20, 400 << 20, 24_000
@@ -33,7 +33,7 @@ TAREAS = {
     "corregir": "Corrige la ortografía, la gramática y la puntuación del texto en su mismo idioma, sin cambiar el estilo ni el contenido. Devuelve solo el texto corregido.",
     "transcribir": "Copia literalmente el texto manuscrito, en su idioma y respetando las líneas. Devuelve solo el texto.",
     "formula": "Convierte la expresión matemática en LaTeX. Copia exactamente lo escrito, aunque sea incorrecto: no lo resuelvas ni lo simplifiques. "
-               "Usa solo LaTeX básico de fórmulas, sin signos de dólar ni \\text largos. Si hay varias líneas, usa \\begin{{aligned}} con \\\\ entre ellas. Devuelve solo el LaTeX.",
+               "Usa \\frac para las fracciones y solo LaTeX básico de fórmulas, sin signos de dólar ni \\text largos. Si hay varias líneas, usa \\begin{{aligned}} con \\\\ entre ellas. Devuelve solo el LaTeX.",
     "codigo": "Copia el código escrito a mano exactamente como está, incluidos sus errores, y reconstruye el sangrado. "
               "Devuelve un único bloque de código Markdown con el nombre del lenguaje. Nada más.",
     "cronologia": "Haz una línea de tiempo en {idioma} con los hechos fechados de los apuntes, en orden. Una línea por hecho con el formato «fecha: hecho breve». "
@@ -41,6 +41,8 @@ TAREAS = {
     "mapa": "Haz un mapa conceptual en {idioma} como esquema con sangría de dos espacios por nivel, una idea de 1 a 6 palabras por línea, la idea central en la primera línea, "
             "máximo 4 niveles y 30 líneas. Usa solo ideas de los apuntes. Devuelve solo el esquema, sin guiones.",
 }
+SUPER = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+SIMBOLOS = {"\\rightarrow": "→", "\\implies": "⇒", "\\div": "÷", "\\alpha": "α", "\\beta": "β", "\\theta": "θ", "\\lambda": "λ", "\\Delta": "Δ", "\\cdot": "·", "\\times": "×", "\\leq": "≤", "\\geq": "≥", "\\neq": "≠", "\\pm": "±", "\\pi": "π", "\\infty": "∞", "\\int": "∫", "\\sum": "∑", "\\to": "→", "\\approx": "≈", "\\Rightarrow": "⇒"}
 EXACTAS = {"traducir", "corregir", "transcribir", "formula", "codigo", "cronologia", "mapa"}
 
 gpu = threading.Lock()
@@ -62,6 +64,24 @@ def codigo_acceso():
     return f.read_text(encoding="ascii").strip()
 
 
+def sin_latex(t):
+    """El modelo a veces cuela LaTeX aunque se le pida que no; en la app se vería en crudo."""
+    t = re.sub(r"\$\$(.+?)\$\$|\$(?! )([^$\n]+?)(?<! )\$", lambda m: m[1] or m[2], t, flags=re.S)
+    t = re.sub(r"\\[\[\]()]", "", t)
+    t = re.sub(r"\\(?:text|mathrm|mathbf|operatorname)\{([^{}]*)\}", r"\1", t)
+    corto = lambda x: x if re.fullmatch(r"-?[\w.,²³]+", x) else f"({x})"
+    for _ in range(6):  # de dentro hacia fuera
+        n = re.sub(r"\^\{?(-?\d+)\}?", lambda m: m[1].translate(SUPER), t)
+        n = re.sub(r"\\sqrt\{([^{}]+)\}", lambda m: "√" + corto(m[1]), n)
+        n = re.sub(r"\\[dt]?frac\{([^{}]+)\}\{([^{}]+)\}", lambda m: f"{corto(m[1])}/{corto(m[2])}", n)
+        n = re.sub(r"\^\{([^{}]+)\}", r"^(\1)", n)
+        if n == t: break
+        t = n
+    for a, b in SIMBOLOS.items(): t = re.sub(re.escape(a) + r"(?![A-Za-z])", b, t)
+    t = re.sub(r"\\(sin|cos|tan|ln|log|exp|lim|det|max|min|left|right)(?![A-Za-z])", lambda m: "" if m[1] in ("left", "right") else m[1], t)
+    return re.sub(r"(?<=\S) {2,}", " ", re.sub(r"\\[,;!: ]", " ", t))
+
+
 def limpiar(tarea, t):
     t = re.sub(r"<think>.*?</think>", "", t, flags=re.S).strip()
     if tarea == "codigo":
@@ -74,6 +94,7 @@ def limpiar(tarea, t):
         t = t.strip()
         for a, b in (("$$", "$$"), ("\\[", "\\]"), ("\\(", "\\)"), ("$", "$")):
             if t.startswith(a) and t.endswith(b) and len(t) > len(a) + len(b): t = t[len(a):-len(b)].strip()
+    if tarea not in EXACTAS: t = sin_latex(t)
     return t, ""
 
 

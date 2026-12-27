@@ -43,6 +43,7 @@ final class Assistant: ObservableObject {
     }
 
     struct Failure: LocalizedError { var errorDescription: String? }
+    private struct Bad: Decodable { var error: String }
     struct Answer: Decodable { var texto: String; var lenguaje: String?; var cortado: Bool? }
     struct Progress: Decodable { var estado: String; var progreso: Double?; var texto: String?; var error: String? }
 
@@ -84,7 +85,6 @@ final class Assistant: ObservableObject {
     }
 
     private func decode<T: Decodable>(_ type: T.Type, _ data: Data, _ response: URLResponse) throws -> T {
-        struct Bad: Decodable { var error: String }
         guard let h = response as? HTTPURLResponse, h.statusCode == 200 else {
             throw Failure(errorDescription: (try? JSONDecoder().decode(Bad.self, from: data))?.error ?? "El PC ha dado una respuesta que no entiendo.")
         }
