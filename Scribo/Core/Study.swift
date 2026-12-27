@@ -81,6 +81,15 @@ struct Exam: Codable, Equatable, Identifiable {
     var notebook: UUID?
     var started: Date?
     var finished: Date?
+    /// PEC y exámenes hechos que sirven de modelo. `nil`: se deducen por el título.
+    var models: [UUID]?
+
+    /// Cuadernos que sirven de modelo. Si todos parecen PEC, no hay teoría de la que preguntar: entonces cuentan como temario.
+    func practice(title: (UUID) -> String?) -> [UUID] {
+        let p = docs.filter { d in models?.contains(d) ?? title(d).map(StudyText.isPractice) ?? false }
+        return p.count == docs.count ? [] : p
+    }
+    func theory(title: (UUID) -> String?) -> [UUID] { let p = Set(practice(title: title)); return docs.filter { !p.contains($0) } }
 
     var isRunning: Bool { started != nil && finished == nil }
     func remaining(_ now: Date = Date()) -> TimeInterval { started.map { Double(minutes) * 60 - now.timeIntervalSince($0) } ?? Double(minutes) * 60 }

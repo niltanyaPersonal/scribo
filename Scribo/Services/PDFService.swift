@@ -17,10 +17,11 @@ enum PDFService {
 
     // MARK: Importar
 
-    static func importPDF(_ url: URL, folder: UUID?, store: LibraryStore) throws -> (NotebookDocument, TextIndex) {
+    static func importPDF(_ url: URL, folder: UUID?, source: String? = nil, store: LibraryStore) throws -> (NotebookDocument, TextIndex) {
         var doc = NotebookDocument(title: url.deletingPathExtension().lastPathComponent)
         doc.folderID = folder
         doc.cover.firstPage = true
+        doc.source = source
         do {
             let (pages, original, index) = try copyPages(of: url, into: doc.id, store: store)
             doc.pages = pages

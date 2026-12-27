@@ -1,12 +1,13 @@
 import SwiftUI
 
 enum StudyTool: String, Identifiable, CaseIterable {
-    case review, exams, ask, calendar
+    case review, exams, summaries, ask, calendar
     var id: String { rawValue }
     var name: String {
         switch self {
         case .review: return "Repasar"
         case .exams: return "Exámenes"
+        case .summaries: return "Resúmenes"
         case .ask: return "Preguntar"
         case .calendar: return "Calendario"
         }
@@ -15,6 +16,7 @@ enum StudyTool: String, Identifiable, CaseIterable {
         switch self {
         case .review: return "rectangle.on.rectangle.angled"
         case .exams: return "checklist"
+        case .summaries: return "doc.text"
         case .ask: return "text.magnifyingglass"
         case .calendar: return "calendar"
         }
@@ -24,6 +26,7 @@ enum StudyTool: String, Identifiable, CaseIterable {
         switch self {
         case .review: ReviewHome()
         case .exams: ExamsView()
+        case .summaries: SummariesView()
         case .ask: AskView()
         case .calendar: AgendaView()
         }
@@ -186,15 +189,47 @@ struct NotebookPicker: View {
 
     var body: some View {
         let docs = library.documents.values.filter { $0.trashedAt == nil }
-        ForEach(library.folders.sorted { $0.name < $1.name }) { f in
-            let inside = Set(docs.filter { d in d.folderID.map { library.folders.descendants(of: f.id).contains($0) } ?? false }.map(\.id))
-            if !inside.isEmpty {
-                Toggle(isOn: Binding(get: { inside.isSubset(of: chosen) }, set: { if $0 { chosen.formUnion(inside) } else { chosen.subtract(inside) } })) { Label("Toda la carpeta \(f.name)", systemImage: "folder") }
+        let tree = TreeNode.build(docs.map { d in (d.id.uuidString, (d.folderID.map { library.folders.path(to: $0).map(\.name) } ?? []) + [d.title]) })
+        TreePicker(nodes: tree, chosen: Binding(get: { Set(chosen.map(\.uuidString)) }, set: { chosen = Set($0.compactMap(UUID.init(uuidString:))) }))
+    }
+}
+
+/// Árbol con casillas: marcar una carpeta marca todo lo que contiene.
+struct TreePicker: View {
+    let nodes: [TreeNode]
+    @Binding var chosen: Set<String>
+    /// Texto secundario de una hoja.
+    var detail: (String) -> String? = { _ in nil }
+
+    var body: some View { ForEach(nodes) { TreeRow(node: $0, chosen: $chosen, detail: detail) } }
+}
+
+private struct TreeRow: View {
+    let node: TreeNode
+    @Binding var chosen: Set<String>
+    let detail: (String) -> String?
+
+    var body: some View {
+        if let c = node.children {
+            DisclosureGroup { ForEach(c) { TreeRow(node: $0, chosen: $chosen, detail: detail) } } label: { row }
+        } else { row }
+    }
+
+    private var row: some View {
+        let n = node.leaves.reduce(0) { $0 + (chosen.contains($1) ? 1 : 0) }, all = n == node.leaves.count
+        return Button { if all { chosen.subtract(node.leaves) } else { chosen.formUnion(node.leaves) } } label: {
+            HStack {
+                Image(systemName: all ? "checkmark.circle.fill" : n > 0 ? "minus.circle.fill" : "circle").foregroundStyle(n > 0 ? Color.accentColor : .secondary).font(.title3)
+                if node.children != nil { Image(systemName: "folder").foregroundStyle(.secondary) }
+                Text(node.name).foregroundStyle(Color.primary)
+                Spacer()
+                if node.children != nil { Text(n > 0 ? "\(n) de \(node.leaves.count)" : "\(node.leaves.count)").font(.footnote).foregroundStyle(.secondary) }
+                else if let d = detail(node.id) { Text(d).font(.footnote).foregroundStyle(.secondary) }
             }
+            .contentShape(Rectangle())
         }
-        ForEach(docs.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }) { d in
-            Toggle(d.title, isOn: Binding(get: { chosen.contains(d.id) }, set: { if $0 { chosen.insert(d.id) } else { chosen.remove(d.id) } }))
-        }
+        .buttonStyle(.borderless)
+        .accessibilityAddTraits(all ? .isSelected : [])
     }
 }
 
@@ -256,6 +291,10 @@ struct ExamForm: View {
     @State private var dated = true
     @State private var date = Calendar.current.date(byAdding: .day, value: 14, to: Date())!
     @State private var chosen: Set<UUID> = []
+    @State private var marked: [UUID: Bool] = [:]
+    @EnvironmentObject private var library: LibraryModel
+
+    private func isModel(_ d: NotebookDocument) -> Bool { marked[d.id] ?? StudyText.isPractice(d.title) }
 
     var body: some View {
         NavigationStack {
@@ -265,7 +304,15 @@ struct ExamForm: View {
                     Toggle("Tiene fecha", isOn: $dated)
                     if dated { DatePicker("Día y hora", selection: $date) }
                 }
-                Section { NotebookPicker(chosen: $chosen) } header: { Text("Qué entra") }
+                Section { NotebookPicker(chosen: $chosen) } header: { Text("Qué entra") } footer: { Text("Marca la carpeta de la asignatura: los recursos de aprendizaje y tus PEC.") }
+                let docs = chosen.compactMap { library.documents[$0] }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+                if !docs.isEmpty {
+                    Section {
+                        DisclosureGroup("PEC y exámenes de modelo: \(docs.filter(isModel).count)") {
+                            ForEach(docs) { d in Toggle(d.title, isOn: Binding(get: { isModel(d) }, set: { marked[d.id] = $0 })) }
+                        }
+                    } footer: { Text("Las preguntas salen del resto y se parecen a estos en estilo y dificultad. Scribo los reconoce por el nombre: cámbialo si se equivoca.") }
+                }
             }
             .navigationTitle("Examen").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -274,6 +321,7 @@ struct ExamForm: View {
                     Button("Guardar") {
                         exam.date = dated ? date : nil
                         exam.docs = chosen.sorted { $0.uuidString < $1.uuidString }
+                        exam.models = exam.docs.filter { library.documents[$0].map(isModel) ?? false }
                         study.update { d in if let i = d.exams.firstIndex(where: { $0.id == exam.id }) { d.exams[i] = exam } else { d.exams.append(exam) } }
                         dismiss()
                     }
@@ -282,6 +330,7 @@ struct ExamForm: View {
             }
             .onAppear {
                 chosen = Set(exam.docs)
+                if let m = exam.models { for d in exam.docs { marked[d] = m.contains(d) } }
                 let new = !study.data.exams.contains { $0.id == exam.id }
                 if let d = exam.date { date = d } else if !new { dated = false }
             }
@@ -306,7 +355,7 @@ struct ExamDetail: View {
             Form {
                 Section {
                     if let d = e.date { LabeledContent(d.formatted(date: .complete, time: .shortened), value: Agenda.countdown(d)) }
-                    LabeledContent("Entran", value: e.docs.compactMap { library.documents[$0]?.title }.joined(separator: ", "))
+                    LabeledContent("Entran", value: e.docs.count > 4 ? "\(e.docs.count) cuadernos" : e.docs.compactMap { library.documents[$0]?.title }.joined(separator: ", "))
                     Button("Cambiar") { editing = e }
                 }
                 if let w = study.working[id] {
@@ -346,7 +395,7 @@ struct ExamDetail: View {
                 Stepper("\(count) preguntas", value: $count, in: 2...10)
                 Button(e.questions.isEmpty ? "Preparar simulacro" : "Preparar otro simulacro", systemImage: "sparkles") { study.prepare(id, topics: topics.trimmingCharacters(in: .whitespacesAndNewlines), count: count) }
             } else { Text("Para preparar y corregir simulacros, activa la IA en Ajustes → IA en tu PC.").foregroundStyle(.secondary) }
-        } header: { Text("Simulacro") } footer: { Text(e.questions.isEmpty ? "La IA lo prepara con tus apuntes. Tarda un par de minutos." : "Sustituye las preguntas y notas del anterior. Su cuaderno se conserva.") }
+        } header: { Text("Simulacro") } footer: { Text(e.questions.isEmpty ? "La IA reparte las preguntas por todo el temario y sigue el estilo de tus PEC. Cuenta con un minuto o dos por cada par de preguntas." : "Sustituye las preguntas y notas del anterior. Su cuaderno se conserva.") }
     }
 
     @ViewBuilder private func results(_ e: Exam) -> some View {

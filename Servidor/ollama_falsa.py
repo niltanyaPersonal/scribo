@@ -22,6 +22,7 @@ class Falsa(BaseHTTPRequestHandler):
         if "nota" in campos: t = json.dumps({"nota": 7, "comentario": "Bien planteado." if p["messages"][1].get("images") else "Sin foto"})
         elif "enunciado" in dentro: t = json.dumps(EXAMEN)
         elif "pregunta" in dentro: t = json.dumps(TARJETAS)
+        elif "apuntes de estudio completos" in p["messages"][0]["content"]: t = "# Límites\n- **Límite**: valor al que se acerca la función.\n# Derivadas\n" + "- Una idea importante que ocupa una línea del resumen.\n" * 90
         else: t = "Está en la página de las parciales [1]."
         m = len(t) // 2
         self.responder({"message": {"content": t[:m]}}, {"message": {"content": t[m:]}, "done": True, "done_reason": "stop"})

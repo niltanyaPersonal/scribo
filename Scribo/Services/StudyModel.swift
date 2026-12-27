@@ -63,7 +63,7 @@ final class StudyModel: ObservableObject {
 
     // MARK: Texto de los apuntes para la IA
 
-    struct Source { var page: PageRef; var number: Int; var title: String; var text: String }
+    struct Source: Sendable { var page: PageRef; var number: Int; var title: String; var text: String }
 
     /// Páginas con texto de los cuadernos elegidos, en orden y numeradas para poder citarlas.
     static func sources(_ docs: [UUID], pages: Set<UUID>? = nil) async -> [Source] {
@@ -185,7 +185,7 @@ extension StudyModel {
         Task {
             defer { working[id] = nil }
             do {
-                var s = await Self.sources(e.docs)
+                var s = await Self.sources(e.theory { LibraryModel.shared.documents[$0]?.title })
                 if !topics.isEmpty {
                     let entries = s.map { SubjectSearch.Entry(ref: $0.page, text: $0.text) }
                     let best = SubjectSearch.rank(topics, in: entries, limit: 25).map(\.ref)
@@ -193,15 +193,46 @@ extension StudyModel {
                     s = s.filter { best.contains($0.page) }
                 }
                 guard !s.isEmpty else { throw Assistant.Failure(errorDescription: "Esos cuadernos no tienen texto reconocido todavía.") }
-                let a = try await Assistant.shared.ask(.examen, text: Self.prompt(s, limit: 13_500), question: topics.isEmpty ? "" : "Céntrate en: " + topics, language: language, count: count)
-                let q = (a.datos ?? []).compactMap { x -> ExamQuestion? in
-                    guard let p = x.enunciado, let r = x.solucion else { return nil }
-                    return ExamQuestion(prompt: p, solution: r, topic: x.tema ?? "", points: x.puntos ?? 1, source: Self.at(s, x.pagina)?.page)
+                let models = await Self.sources(Array(e.practice { LibraryModel.shared.documents[$0]?.title }))
+                var q: [ExamQuestion] = []
+                // A la IA no le cabe una asignatura entera: cada par de preguntas sale de dos zonas distintas del temario.
+                let groups = Self.examGroups(s, count: count)
+                for (n, g) in groups.enumerated() {
+                    if groups.count > 1 { working[id] = "Preparando el simulacro… parte \(n + 1) de \(groups.count)" }
+                    let done = q.map(\.topic).filter { !$0.isEmpty }.joined(separator: ", ")
+                    let ask = [topics.isEmpty ? "" : "Céntrate en: \(topics).", done.isEmpty ? "" : "Ya hay preguntas sobre: \(done). Elige otra cosa."].filter { !$0.isEmpty }.joined(separator: " ")
+                    let a = try await Assistant.shared.ask(.examen, text: Self.prompt(g.sources, limit: 11_000), question: ask, language: language, count: g.count, model: await Self.example(models, like: g.sources))
+                    q += (a.datos ?? []).prefix(g.count).compactMap { x -> ExamQuestion? in
+                        guard let p = x.enunciado, let r = x.solucion else { return nil }
+                        return ExamQuestion(prompt: p, solution: r, topic: x.tema ?? "", points: x.puntos ?? 1, source: Self.at(g.sources, x.pagina)?.page)
+                    }
                 }
                 guard !q.isEmpty else { throw Assistant.Failure(errorDescription: "La IA no ha preparado ninguna pregunta. Prueba otra vez.") }
                 change(id) { $0.questions = q; $0.started = nil; $0.finished = nil; $0.notebook = nil }
             } catch { failures[id] = error.localizedDescription }
         }
+    }
+
+    /// Zonas del temario para cada grupo de preguntas. Si todo cabe de una vez, hay un solo grupo.
+    static func examGroups(_ s: [Source], count: Int, limit: Int = 11_000, random: () -> Double = { .random(in: 0...1) }) -> [(sources: [Source], count: Int)] {
+        let lengths = s.map(\.text.count)
+        if lengths.reduce(0, +) <= limit { return [(s, count)] }
+        let zones = StudyText.stretches(lengths, parts: count).map { StudyText.window(lengths, in: $0, limit: limit / 2, at: random()) }
+        return stride(from: 0, to: zones.count, by: 2).map { i in
+            let pair = zones[i..<min(i + 2, zones.count)]
+            // Con pocas páginas largas puede haber menos zonas que preguntas: el último grupo pone las que falten.
+            return (pair.flatMap { Array(s[$0]) }, i + 2 >= zones.count ? count - i : pair.count)
+        }
+    }
+
+    /// Trozo de las PEC hechas que más se parece a esa parte del temario.
+    private static func example(_ models: [Source], like s: [Source]) async -> String {
+        guard !models.isEmpty else { return "" }
+        return await Task.detached {
+            let best = SubjectSearch.rank(s.map(\.text).joined(separator: " "), in: models.map { .init(ref: $0.page, text: $0.text) }, limit: 2).map(\.ref)
+            let used = models.filter { best.contains($0.page) }
+            return StudyText.sample((used.isEmpty ? Array(models.prefix(2)) : used).map(\.text), limit: 3_500)
+        }.value
     }
 
     /// Crea el cuaderno del simulacro, con una página por pregunta, y pone el reloj en marcha.

@@ -148,6 +148,100 @@ final class StudyAppTests: XCTestCase {
         library.purge([d.id])
     }
 
+    func testFoldersComeFromThePCWithTheirStructure() async throws {
+        try await server()
+        let folders = try await Assistant.shared.folders(), root = try XCTUnwrap(folders.first)
+        XCTAssertEqual(root.nombre, "Grafos y Complejidad ñ")
+        XCTAssertEqual(root.omitidos, 1)
+        show(PCFoldersView()); await wait(1.5); shot("carpetas-pc")
+        let all = FolderImport.items(root, only: Set(root.archivos.map(\.id)))
+        XCTAssertEqual(all.count, 4)
+        FolderImport.shared.start(all)
+        let ended = await until { !FolderImport.shared.running }
+        XCTAssertTrue(ended)
+        XCTAssertEqual(FolderImport.shared.imported, 4, FolderImport.shared.failed.map { $0.name + ": " + $0.reason }.joined(separator: "\n"))
+        let docs = library.documents.values.filter { $0.source != nil }
+        let paths = Set(docs.map { d in (library.folders.path(to: d.folderID!).map(\.name) + [d.title]).joined(separator: "/") })
+        XCTAssertEqual(paths, ["Grafos y Complejidad ñ/Módulo 1", "Grafos y Complejidad ñ/PEC/PEC1", "Grafos y Complejidad ñ/PEC/foto", "Grafos y Complejidad ñ/código"])
+        let code = try XCTUnwrap(docs.first { $0.title == "código" })
+        XCTAssertGreaterThan(code.pages.count, 1)
+        let texts = library.store.loadIndex(code.id)
+        XCTAssertTrue(texts[code.pages[0].id].pdf.contains("línea 1"), texts[code.pages[0].id].pdf)
+        XCTAssertTrue(texts[code.pages.last!.id].pdf.contains("línea 200"), "Falta el final del archivo")
+        // Repetir no duplica nada.
+        FolderImport.shared.start(all)
+        let again = await until { !FolderImport.shared.running }
+        XCTAssertTrue(again)
+        XCTAssertEqual(FolderImport.shared.imported, 0)
+        XCTAssertEqual(library.documents.values.filter { $0.source != nil }.count, 4)
+        show(PCFoldersView()); await wait(1.5); shot("carpetas-ya-estan")
+        let e = Exam(title: "Grafos", date: Date().addingTimeInterval(9 * 86_400), docs: docs.map(\.id))
+        XCTAssertEqual(e.practice { library.documents[$0]?.title }, docs.filter { $0.title == "PEC1" }.map(\.id))
+        show(ExamForm(exam: e)); await wait(1); shot("examen-modelos")
+        window.rootViewController = nil
+        library.purge(docs.map(\.id))
+        for f in library.folders { library.deleteFolder(f.id) }
+    }
+
+    func testFolderFromTheFilesApp() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), dir = base.appendingPathComponent("Física"), sub = dir.appendingPathComponent("Tema 1")
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        try Data("hola".utf8).write(to: sub.appendingPathComponent("notas.txt"))
+        try Data("x".utf8).write(to: dir.appendingPathComponent("vídeo.mp4"))
+        try Data("no es un PDF".utf8).write(to: dir.appendingPathComponent("roto.pdf"))
+        let items = try FolderImport.items(in: dir)
+        XCTAssertEqual(Set(items.map { $0.path.joined(separator: "/").precomposedStringWithCanonicalMapping }), ["Física/Tema 1/notas.txt", "Física/roto.pdf"])
+        FolderImport.shared.start(items, parent: ["Primero"])
+        let ended = await until { !FolderImport.shared.running }
+        XCTAssertTrue(ended)
+        XCTAssertEqual(FolderImport.shared.imported, 1)
+        XCTAssertEqual(FolderImport.shared.failed.map(\.name), ["roto.pdf"])
+        let d = try XCTUnwrap(library.documents.values.first { $0.title == "notas" })
+        XCTAssertEqual(library.folders.path(to: d.folderID!).map(\.name).map(\.precomposedStringWithCanonicalMapping), ["Primero", "Física", "Tema 1"])
+        library.message = nil
+        library.purge([d.id])
+        for f in library.folders { library.deleteFolder(f.id) }
+    }
+
+    func testLongExamCoversTheSubjectInParts() async throws {
+        try await server()
+        let id = try XCTUnwrap(library.create(title: "Módulo largo", template: PageTemplate(), size: PaperSize.a4.size, cover: Cover(), flow: .continuous, folder: nil))
+        library.mutate(id) { $0.insertPages((0..<39).map { _ in PageInfo() }, at: 1) }
+        let d = try XCTUnwrap(library.documents[id])
+        var index = TextIndex()
+        for (n, p) in d.pages.enumerated() { index[p.id].typed = "Tema \(n) " + String(repeating: "texto del tema ", count: 100); index[p.id].stale = false }
+        try library.store.saveIndex(index, doc: id)
+        let e = Exam(title: "Final", docs: [id])
+        study.update { $0.exams = [e] }
+        study.prepare(e.id, topics: "", count: 5)
+        let prepared = await until { self.study.working[e.id] == nil }
+        XCTAssertTrue(prepared)
+        let q = try XCTUnwrap(study.exam(e.id)?.questions)
+        XCTAssertEqual(q.count, 5, study.failures[e.id] ?? "")
+        let pages = q.compactMap { x in d.pages.firstIndex { $0.id == x.source?.page } }
+        XCTAssertGreaterThan((pages.max() ?? 0) - (pages.min() ?? 0), 15, "Las preguntas salen todas de la misma zona: \(pages)")
+
+        Summaries.shared.start([id])
+        let summarized = await until(60) { Summaries.shared.status == nil }
+        XCTAssertTrue(summarized)
+        XCTAssertEqual(Summaries.shared.failed, [])
+        let s = try XCTUnwrap(library.documents[try XCTUnwrap(Summaries.shared.made.first)])
+        XCTAssertEqual(s.title, "Resumen: Módulo largo")
+        XCTAssertGreaterThan(s.pages.count, 5)
+        for p in s.pages {
+            let c = try library.store.loadPage(s.id, p.id)
+            XCTAssertFalse(c.elements.isEmpty)
+            for x in c.elements { XCTAssertLessThanOrEqual(x.center.y + x.size.height / 2, p.size.height - 40) }
+        }
+        XCTAssertTrue(library.store.loadIndex(s.id)[s.pages[0].id].typed.contains("Límites"))
+        show(SummariesView()); await wait(1); shot("resumenes")
+        let (m, _) = try await editor(s.id)
+        shot("resumen-cuaderno")
+        window.rootViewController = nil
+        library.close(m.session)
+        library.purge([id, s.id])
+    }
+
     func testLinksIndexAndHighlight() async throws {
         let d = try notebook()
         let (m, c) = try await editor(d.id)

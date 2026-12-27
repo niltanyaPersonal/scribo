@@ -17,13 +17,16 @@ struct LibraryView: View {
     @State private var tool: StudyTool?
     @ObservedObject private var study = StudyModel.shared
     @ObservedObject private var backup = PCBackup.shared
+    @ObservedObject private var importer = FolderImport.shared
+    @ObservedObject private var summaries = Summaries.shared
 
     private enum Sheet: Identifiable {
-        case new, settings, details(UUID), share(URL)
+        case new, settings, computer, details(UUID), share(URL)
         var id: String {
             switch self {
             case .new: return "new"
             case .settings: return "settings"
+            case .computer: return "computer"
             case .details(let d): return d.uuidString
             case .share(let u): return u.path
             }
@@ -49,7 +52,8 @@ struct LibraryView: View {
                         Menu {
                             Button("Cuaderno", systemImage: "book.closed") { sheet = .new }
                             Button("Carpeta", systemImage: "folder.badge.plus") { name = ""; naming = .newFolder(parent: folder) }
-                            Button("Importar PDF o cuaderno", systemImage: "square.and.arrow.down") { importing = true }
+                            Button("Traer carpetas de mi PC", systemImage: "desktopcomputer") { sheet = .computer }
+                            Button("Importar PDF, cuaderno o carpeta", systemImage: "square.and.arrow.down") { importing = true }
                         } label: { Label("Nuevo", systemImage: "plus") }
                     }
                 }
@@ -63,11 +67,12 @@ struct LibraryView: View {
             guard !Task.isCancelled else { return }
             found = await library.search(query)
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf, .scribo], allowsMultipleSelection: true) { r in
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf, .scribo, .folder], allowsMultipleSelection: true) { r in
             guard case .success(let urls) = r else { return }
             let target = folder
             Task {
                 for u in urls {
+                    if u.hasDirectoryPath { await bring(u, into: target); continue }
                     if u.pathExtension.lowercased() == "pdf" { _ = await library.importPDF(u, folder: target) } else { await library.importPackage(u) }
                 }
             }
@@ -76,6 +81,7 @@ struct LibraryView: View {
             switch s {
             case .new: NewNotebookView(folder: folder) { open($0) }
             case .settings: SettingsView()
+            case .computer: PCFoldersView()
             case .details(let id): DocumentDetails(id: id)
             case .share(let url): ShareSheet(items: [url])
             }
@@ -160,6 +166,8 @@ struct LibraryView: View {
         }
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 4) {
+                if let p = importer.progress { Label("Importando \(p.done + 1) de \(p.total)", systemImage: "square.and.arrow.down") }
+                if summaries.status != nil { Label("Preparando resúmenes", systemImage: "doc.text") }
                 if indexer.remaining > 0 { Label("Leyendo \(indexer.remaining) páginas escaneadas", systemImage: "text.viewfinder") }
                 if backup.running { Label("Copiando en el PC…", systemImage: "desktopcomputer") }
                 else if backup.overdue { Label("Hace días que no hay copia en el PC", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
@@ -191,6 +199,19 @@ struct LibraryView: View {
         let ids = items.compactMap(UUID.init(uuidString:)).filter { library.documents[$0] != nil }
         for id in ids { library.mutate(id) { $0.folderID = folder } }
         return !ids.isEmpty
+    }
+
+    /// El permiso sobre la carpeta tiene que durar hasta copiar el último archivo.
+    private func bring(_ url: URL, into target: UUID?) async {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard !importer.running else { library.message = "Espera a que termine la importación en marcha."; return }
+        do {
+            let items = try FolderImport.items(in: url)
+            guard !items.isEmpty else { library.message = "En «\(url.lastPathComponent)» no hay PDF, imágenes ni textos. Los Word y PowerPoint puedes traerlos con «Traer carpetas de mi PC»."; return }
+            importer.start(items, parent: target.map { library.folders.path(to: $0).map(\.name) } ?? [])
+            while importer.running { try? await Task.sleep(nanoseconds: 300_000_000) }
+        } catch { library.message = error.localizedDescription }
     }
 
     // MARK: Contenido

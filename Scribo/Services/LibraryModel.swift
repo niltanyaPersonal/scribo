@@ -192,7 +192,10 @@ final class LibraryModel: ObservableObject {
     }
 
     /// Incorpora un cuaderno ya guardado en disco.
-    func adopt(_ d: NotebookDocument) { documents[d.id] = d }
+    func adopt(_ d: NotebookDocument, index: TextIndex? = nil) {
+        documents[d.id] = d
+        if let index { indexes[d.id] = index }
+    }
 
     func trash(_ id: UUID) { mutate(id) { $0.trashedAt = Date() } }
     func restore(_ id: UUID) { mutate(id) { $0.trashedAt = nil } }
@@ -216,6 +219,16 @@ final class LibraryModel: ObservableObject {
         var all = folders
         if let i = all.firstIndex(where: { $0.id == f.id }) { all[i] = f } else { all.append(f) }
         attempt { try store.saveFolders(all); folders = all }
+    }
+
+    /// Carpeta de una ruta, creando las que falten.
+    func folder(at path: [String]) -> UUID? {
+        let r = folders.resolving(path)
+        guard !r.missing.isEmpty else { return r.target }
+        let all = folders + r.missing
+        var saved = false
+        attempt { try store.saveFolders(all); folders = all; saved = true }
+        return saved ? r.target : nil
     }
 
     /// El contenido sube a la carpeta superior; borrar una carpeta nunca borra cuadernos.

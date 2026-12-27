@@ -5,10 +5,11 @@ dentro de tu red privada. Exige un código y solo ofrece lo que Scribo necesita:
 pueden borrar ni descargar modelos. No registra el contenido de los apuntes: las respuestas viven en memoria
 como mucho un día y en disco solo quedan las copias de seguridad.
 """
-import base64, binascii, hashlib, hmac, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request, uuid, zipfile
+import base64, binascii, hashlib, hmac, io, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request, uuid, zipfile
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import carpetas
 
 PUERTO = int(os.environ.get("SCRIBO_PUERTO", "11500"))
 OLLAMA = "http://127.0.0.1:11434"
@@ -37,6 +38,8 @@ TAREAS = {
     "examen": PAGINAS + "Prepara un examen universitario en {idioma} para hacer a mano, con preguntas sobre temas distintos de los apuntes: mezcla teoría y ejercicios si la materia lo permite. "
               "Los ejercicios deben ser nuevos pero resolverse con lo explicado, con datos completos. En «solucion» pon la solución correcta y breve, comprobando cada cálculo; en «tema», el tema en pocas palabras; "
               "en «puntos», de 1 a 3 según la dificultad; en «pagina», el número del trozo donde se explica. Escribe las fórmulas en texto normal con símbolos Unicode, sin LaTeX. ",
+    "resumen": PROSA + PAGINAS + "Prepara apuntes de estudio completos de esta parte del temario, para poder repasarla sin volver al original. Empieza cada apartado con una línea «# Título del apartado» y debajo, en guiones, "
+               "las definiciones, las ideas clave, las fórmulas o los pasos de cada método y los avisos sobre errores típicos que mencione el texto. Usa solo lo que dice el texto; ignora índices, créditos y cabeceras. No menciones los números de página.",
     "calificar": "Corrige en {idioma} la respuesta de un estudiante a una pregunta de examen. En la foto está su respuesta manuscrita. Comprueba tú los cálculos: la solución de referencia puede contener errores y hay otros caminos válidos. "
                  "Pon en «nota» de 0 a 10: 0 si está en blanco, y valora el planteamiento aunque el resultado falle. En «comentario», en 1 a 3 frases, di qué está bien, el primer error y qué repasar. Sin LaTeX. ",
     "explicar": PROSA + "Explica lo que aparece como un buen profesor: la idea, por qué funciona y un ejemplo corto.",
@@ -156,6 +159,10 @@ def preguntar(p, cancelado=lambda: False):
     sistema = BASE + TAREAS[tarea].format(idioma=idioma, destino=IDIOMAS.get(p.get("destino"), "inglés"))
     partes = []
     if texto.strip(): partes.append(f"Texto de los apuntes:\n<<<\n{texto}\n>>>")
+    modelo = str(p.get("modelo") or "")[:4000]
+    if tarea == "examen" and modelo.strip():
+        partes.append("Ejercicios que ya ha hecho el estudiante en esta asignatura (PEC, prácticas o exámenes). Imita su estilo, su tipo de preguntas y su dificultad, pero no los copies ni los cites. "
+                      f"Las preguntas tienen que salir de los apuntes de arriba:\n<<<\n{modelo}\n>>>")
     if tarea in ("tarjetas", "examen"):
         try: n = min(30 if tarea == "tarjetas" else 10, max(1, int(p.get("cantidad") or 8)))
         except (TypeError, ValueError): raise Fallo(400, "La cantidad no es válida.")
@@ -213,6 +220,17 @@ def encargar(p):
     with cerrojo: trabajos[id_]["cancelado"] = False
     threading.Thread(target=hacer, daemon=True).start()
     return {"trabajo": id_}
+
+
+# MARK: Carpetas de asignaturas
+
+indice = {}
+
+
+def listar_carpetas():
+    global indice
+    d, indice = carpetas.explorar()
+    return {"carpetas": d}
 
 
 # MARK: Copias de seguridad
@@ -351,6 +369,25 @@ class Peticion(BaseHTTPRequestHandler):
             print("Error interno:", type(e).__name__, flush=True)
             self.responder(500, {"error": "Error interno del servidor."})
 
+    def enviar_archivo(self, id_):
+        try:
+            self.autorizar()
+            if id_ not in indice: listar_carpetas()
+            f = indice.get(id_)
+            if not f or not f.is_file(): raise Fallo(404, "Ese archivo ya no está en el PC.")
+            try: d = carpetas.preparar(id_, f)
+            except carpetas.NoSePuede as e: raise Fallo(422, str(e))
+            except OSError: raise Fallo(422, "El PC no puede leer ese archivo. ¿Está abierto en otro programa?")
+            with (io.BytesIO(d) if isinstance(d, bytes) else open(d, "rb")) as o:
+                n = o.seek(0, 2); o.seek(0)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(n))
+                self.end_headers()
+                shutil.copyfileobj(o, self.wfile, 1 << 20)
+        except Fallo as e: self.responder(e.codigo, {"error": e.texto})
+        except OSError: self.close_connection = True
+
     def enviar_copia(self, nombre):
         try:
             self.autorizar()
@@ -367,7 +404,9 @@ class Peticion(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith("/copia/"): return self.enviar_copia(urllib.parse.unquote(self.path[7:]))
+        if self.path.startswith("/archivo/"): return self.enviar_archivo(self.path[9:])
         def f():
+            if self.path == "/carpetas": return listar_carpetas()
             if self.path == "/salud":
                 try:
                     with urllib.request.urlopen(OLLAMA + "/api/tags", timeout=4) as r: hay = MODELO in [m["name"] for m in json.load(r)["models"]]

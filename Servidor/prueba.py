@@ -3,7 +3,7 @@ import hashlib, http.client, io, json, os, tempfile, threading, time, unittest, 
 from pathlib import Path
 from unittest import mock
 from http.server import ThreadingHTTPServer
-import scribo_ia as s
+import carpetas, scribo_ia as s
 
 
 class Pruebas(unittest.TestCase):
@@ -23,7 +23,7 @@ class Pruebas(unittest.TestCase):
         return r.status, d
 
     def test_exige_codigo(self):
-        for m, p in (("GET", "/salud"), ("POST", "/preguntar"), ("POST", "/transcribir"), ("POST", "/encargar"), ("POST", "/copia"), ("GET", "/copias"), ("GET", "/copia/x"), ("POST", "/cancelar/x")):
+        for m, p in (("GET", "/salud"), ("POST", "/preguntar"), ("POST", "/transcribir"), ("POST", "/encargar"), ("POST", "/copia"), ("GET", "/copias"), ("GET", "/copia/x"), ("POST", "/cancelar/x"), ("GET", "/carpetas"), ("GET", "/archivo/x")):
             self.assertEqual(self.pedir(m, p, b"{}" if m == "POST" else None, "mal")[0], 401)
 
     def test_no_expone_ollama(self):
@@ -94,6 +94,33 @@ class Pruebas(unittest.TestCase):
 
     def test_no_sirve_otros_archivos(self):
         for r in ("/copia/..%2Fcodigo.txt", "/copia/codigo.txt", "/copia/Scribo%202020-01-01%2010.00.00.zip%2F..%2Fx"): self.assertEqual(self.pedir("GET", r)[0], 404)
+
+    # Carpetas de asignaturas
+
+    def test_carpetas_solo_lo_elegido_y_sin_tocarlo(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(carpetas, "CARPETA", Path(t) / "datos"):
+            raiz = Path(t) / "Cálculo"
+            for n, b in {"T1.pdf": b"%PDF-1", "PEC/ñ (1).pdf": b"%PDF-2", "PEC/ñ (1).docx": b"repetido", "x.c": "// año".encode("cp1252"), "~$a.docx": b"x", "v.mp4": b"x", ".git/a.pdf": b"%PDF", "vacio.pdf": b""}.items():
+                (raiz / n).parent.mkdir(parents=True, exist_ok=True); (raiz / n).write_bytes(b)
+            (Path(t) / "secreto.pdf").write_bytes(b"%PDF")
+            self.assertEqual(self.pedir("GET", "/carpetas"), (200, {"carpetas": []}))
+            carpetas.guardar([raiz])
+            antes = {f: f.stat().st_mtime_ns for f in raiz.rglob("*")}
+            c = self.pedir("GET", "/carpetas")[1]["carpetas"][0]
+            self.assertEqual((c["nombre"], c["omitidos"]), ("Cálculo", 2))
+            self.assertEqual({tuple(a["ruta"]): a["ext"] for a in c["archivos"]}, {("T1.pdf",): "pdf", ("PEC", "ñ (1).pdf"): "pdf", ("x.c",): "txt"})
+            def bajar(i):
+                h = http.client.HTTPConnection(*self.srv.server_address, timeout=10)
+                h.request("GET", "/archivo/" + i, headers={"Authorization": "Bearer abcd-efgh-jkmn"}); r = h.getresponse(); b = r.read(); h.close()
+                return r.status, b
+            ids = {a["ruta"][-1]: a["id"] for a in c["archivos"]}
+            self.assertEqual(bajar(ids["ñ (1).pdf"]), (200, b"%PDF-2"))
+            self.assertEqual(bajar(ids["x.c"]), (200, "// año".encode()))
+            for malo in ("..%2Fsecreto.pdf", "0" * 32, "T1.pdf"): self.assertEqual(bajar(malo)[0], 404)
+            self.assertEqual(antes, {f: f.stat().st_mtime_ns for f in raiz.rglob("*")})
+            carpetas.guardar([])
+            self.pedir("GET", "/carpetas")
+            self.assertEqual(bajar(ids["T1.pdf"])[0], 404, "Una carpeta quitada se sigue sirviendo")
 
     # Encargos
 

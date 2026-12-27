@@ -41,6 +41,7 @@ jobs:
         run: |
           (cd Servidor && python3 -m unittest prueba)
           mkdir -p /tmp/scribo-ia && printf 'abcd-efgh-jkmn' > /tmp/scribo-ia/codigo.txt
+          python3 .github/carpeta_prueba.py
           python3 Servidor/ollama_falsa.py > /tmp/ollama.log 2>&1 &
           SCRIBO_DATOS=/tmp/scribo-ia SCRIBO_COPIAS=/tmp/scribo-copias python3 Servidor/scribo_ia.py > /tmp/servidor.log 2>&1 &
           for i in $(seq 20); do curl -sf -H "Authorization: Bearer abcd-efgh-jkmn" http://127.0.0.1:11500/salud && break; sleep 1; done

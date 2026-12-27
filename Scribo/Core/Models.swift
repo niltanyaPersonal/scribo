@@ -143,6 +143,8 @@ struct NotebookDocument: Codable, Equatable, Identifiable {
     var originals: [OriginalFile] = []
     /// Opcional para que los cuadernos anteriores se sigan leyendo.
     var recordings: [Recording]?
+    /// De dónde se importó y en qué versión, para no traer dos veces el mismo archivo.
+    var source: String?
 
     mutating func touch(_ now: Date = Date()) {
         modified = now

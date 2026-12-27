@@ -9,7 +9,7 @@ final class Assistant: ObservableObject {
     enum Job: String, CaseIterable, Identifiable {
         case explicar, pista, revisar, resolver, resumir, preguntar, definir, traducir, corregir, formula, codigo, cronologia, mapa
         // Con pantalla propia en Estudiar.
-        case asignatura, tarjetas, examen, calificar
+        case asignatura, tarjetas, examen, calificar, resumen
         var id: String { rawValue }
         var name: String {
             switch self {
@@ -21,6 +21,7 @@ final class Assistant: ObservableObject {
             case .tarjetas: return "Crear tarjetas"
             case .examen: return "Preparar examen"
             case .calificar: return "Corregir examen"
+            case .resumen: return "Resumen de asignatura"
             case .resumir: return "Resumir"
             case .preguntar: return "Preguntar"
             case .definir: return "Definir"
@@ -41,6 +42,7 @@ final class Assistant: ObservableObject {
             case .asignatura: return "books.vertical"
             case .tarjetas: return "rectangle.on.rectangle.angled"
             case .examen, .calificar: return "checklist"
+            case .resumen: return "doc.text"
             case .resumir: return "text.append"
             case .preguntar: return "bubble.left.and.text.bubble.right"
             case .definir: return "character.book.closed"
@@ -132,11 +134,12 @@ final class Assistant: ObservableObject {
     }
 
     /// La respuesta se prepara en el PC aunque se cambie de app o se corte la red: aquí solo se recoge.
-    func ask(_ job: Job, text: String, image: Data? = nil, question: String = "", language: String = "es", target: String = "en", count: Int = 8) async throws -> Answer {
+    func ask(_ job: Job, text: String, image: Data? = nil, question: String = "", language: String = "es", target: String = "en", count: Int = 8, model: String = "") async throws -> Answer {
         var r = try request("encargar")
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         var body: [String: String] = ["tarea": job.rawValue, "texto": text, "pregunta": question, "idioma": language, "destino": target, "cantidad": String(count)]
+        if !model.isEmpty { body["modelo"] = model }
         if let image { body["imagen"] = image.base64EncodedString() }
         r.httpBody = try JSONEncoder().encode(body)
         let ready = r
@@ -195,6 +198,40 @@ final class Assistant: ObservableObject {
                 if failures > 30 { return try await reach { throw e } }
                 try await Task.sleep(nanoseconds: 2_000_000_000)
             }
+        }
+    }
+
+    // MARK: Carpetas del PC
+
+    struct PCFile: Decodable, Hashable, Identifiable { var id: String; var ruta: [String]; var bytes: Int; var version: String; var ext: String }
+    struct PCFolder: Decodable { var nombre: String; var existe: Bool; var archivos: [PCFile]; var omitidos: Int }
+
+    func folders() async throws -> [PCFolder] {
+        struct List: Decodable { var carpetas: [PCFolder] }
+        var r = try request("carpetas")
+        r.timeoutInterval = 30
+        let ready = r
+        return try await reach {
+            let (d, h) = try await session.data(for: ready)
+            if (h as? HTTPURLResponse)?.statusCode == 404 { throw Failure(errorDescription: "El PC tiene abierta una versión anterior. Cierra allí la ventana de la IA de Scribo y vuelve a abrirla.") }
+            return try decode(List.self, d, h).carpetas
+        }
+    }
+
+    /// Los Word y PowerPoint llegan convertidos en PDF; la conversión puede tardar.
+    func file(_ f: PCFile) async throws -> URL {
+        var r = try request("archivo/" + f.id)
+        r.timeoutInterval = 400
+        let ready = r
+        return try await reach {
+            let (tmp, h) = try await session.download(for: ready)
+            defer { try? FileManager.default.removeItem(at: tmp) }
+            guard (h as? HTTPURLResponse)?.statusCode == 200 else {
+                throw Failure(errorDescription: (try? JSONDecoder().decode(Bad.self, from: Data(contentsOf: tmp)))?.error ?? "El PC no ha podido enviar el archivo.")
+            }
+            let out = try URL.temporary(named: ((f.ruta.last ?? "Archivo") as NSString).deletingPathExtension + "." + f.ext)
+            try FileManager.default.moveItem(at: tmp, to: out)
+            return out
         }
     }
 
