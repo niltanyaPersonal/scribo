@@ -1,0 +1,261 @@
+commit: d1517329775fc2383db378e0b396fde9eb070b58
+resultado: success
+=== versiones
+Command line invocation:
+    /Applications/Xcode_27.1.app/Contents/Developer/usr/bin/xcodebuild test -project Scribo.xcodeproj -scheme Scribo -destination id=1EEB425B-5A57-400D-A945-61577C0AC32F CODE_SIGNING_ALLOWED=NO
+
+Build settings from command line:
+    CODE_SIGNING_ALLOWED = NO
+
+Resolve Package Graph
+
+=== errores
+=== diagnóstico
+DIAG autoguardado visto a los 0.00033402442932128906 s de empezar a mirar
+DIAG autoguardado visto a los 1.1216670274734497 s de empezar a mirar
+DIAG micrófono: disponible=true entradas=1 permiso=1970168948 preparado=true
+=== avisos
+/Users/runner/work/scribo/scribo/ScriboTests/App/InkTests.swift:75: warning: -[ScriboTests.InkTests testRecordingFormat] : This method can lead to UI unresponsiveness if called on the main thread. Consider using the asynchronous activate/deactivate API instead for calls from the main thread.
+<unknown>:0: warning: -[ScriboTests.StudyAppTests testNewSheetsRender] : Invalid frame dimension (negative or non-finite).
+<unknown>:0: warning: -[ScriboUITests.WritingUITests testWriteWithEveryToolAndSurviveAForcedQuit] : [Internal] Thread running at User-interactive quality-of-service class waiting on a thread without a QoS class specified (base priority 0). Investigate ways to avoid priority inversions
+2026-12-27 21:11:59.396 appintentsmetadataprocessor[2877:12897] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+2026-12-27 21:11:59.707 appintentsmetadataprocessor[2881:12912] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+2026-12-27 21:11:59.913 appintentsmetadataprocessor[2887:12926] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+=== pruebas
+Test Case '-[ScriboTests.EditorTests testAssistantAddress]' passed (0.011 seconds).
+Test Case '-[ScriboTests.EditorTests testDraggingASelectionNeverLosesInk]' passed (4.840 seconds).
+Test Case '-[ScriboTests.EditorTests testElementsAndMagnifier]' passed (7.839 seconds).
+Test Case '-[ScriboTests.EditorTests testHundredsOfPagesStayOutOfMemory]' passed (2.445 seconds).
+Test Case '-[ScriboTests.EditorTests testLibraryLooksRight]' passed (3.698 seconds).
+Test Case '-[ScriboTests.EditorTests testSmartObjects]' passed (6.492 seconds).
+Test Case '-[ScriboTests.EditorTests testStudySheetsRender]' passed (8.326 seconds).
+Test Case '-[ScriboTests.EditorTests testTidyDiagram]' passed (2.859 seconds).
+Test Case '-[ScriboTests.EditorTests testWritingReachesDiskAndUndoes]' passed (4.065 seconds).
+Test Case '-[ScriboTests.EditorTests testZoomKeepsCanvasSharpAndAligned]' passed (3.676 seconds).
+	 Executed 10 tests, with 0 failures (0 unexpected) in 44.252 (44.257) seconds
+Test Case '-[ScriboTests.FoldersTests testChunksLoseNothing]' passed (0.001 seconds).
+Test Case '-[ScriboTests.FoldersTests testExamFormat]' passed (0.003 seconds).
+Test Case '-[ScriboTests.FoldersTests testFoldersAreReused]' passed (0.001 seconds).
+Test Case '-[ScriboTests.FoldersTests testOldExamsStillOpen]' passed (0.004 seconds).
+Test Case '-[ScriboTests.FoldersTests testPracticeIsToldFromTheory]' passed (0.001 seconds).
+Test Case '-[ScriboTests.FoldersTests testSummarySections]' passed (0.001 seconds).
+Test Case '-[ScriboTests.FoldersTests testTreeKeepsFoldersAndCountsLeaves]' passed (0.001 seconds).
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.011 (0.018) seconds
+Test Case '-[ScriboTests.InkTests testAllTemplatesRender]' passed (0.032 seconds).
+Test Case '-[ScriboTests.InkTests testEveryInkSurvivesSaving]' passed (0.063 seconds).
+Test Case '-[ScriboTests.InkTests testGroupAndUngroupKeepsPositions]' passed (0.001 seconds).
+Test Case '-[ScriboTests.InkTests testImportAnnotateAndExportPDF]' passed (0.066 seconds).
+Test Case '-[ScriboTests.InkTests testInvalidPDFLeavesNothingBehind]' passed (0.005 seconds).
+Test Case '-[ScriboTests.InkTests testLassoAndTransform]' passed (0.001 seconds).
+Test Case '-[ScriboTests.InkTests testRecolorKeepsOpacityAndThickenScales]' passed (0.000 seconds).
+Test Case '-[ScriboTests.InkTests testRecordingFormat]' passed (1.460 seconds).
+Test Case '-[ScriboTests.InkTests testSavingADensePageIsFast]' passed (0.392 seconds).
+Test Case '-[ScriboTests.InkTests testSessionAutosavesAndUndoes]' passed (0.011 seconds).
+Test Case '-[ScriboTests.InkTests testThinningNeverHidesInk]' passed (0.059 seconds).
+	 Executed 11 tests, with 0 failures (0 unexpected) in 2.089 (2.092) seconds
+Test Case '-[ScriboTests.ModelTests testDeleteAndRestorePageKeepsOrder]' passed (0.003 seconds).
+Test Case '-[ScriboTests.ModelTests testEveryTemplateStaysInsideThePage]' passed (0.055 seconds).
+Test Case '-[ScriboTests.ModelTests testFolderTreeToleratesCycles]' passed (0.002 seconds).
+Test Case '-[ScriboTests.ModelTests testGroupTransformMatchesChildren]' passed (0.001 seconds).
+Test Case '-[ScriboTests.ModelTests testHistory]' passed (0.001 seconds).
+Test Case '-[ScriboTests.ModelTests testHistoryLimit]' passed (0.001 seconds).
+Test Case '-[ScriboTests.ModelTests testLastPageCannotBeDeleted]' passed (0.001 seconds).
+Test Case '-[ScriboTests.ModelTests testMovePageBothDirections]' passed (0.000 seconds).
+Test Case '-[ScriboTests.ModelTests testReorder]' passed (0.001 seconds).
+Test Case '-[ScriboTests.ModelTests testRotatedElementHitTest]' passed (0.001 seconds).
+Test Case '-[ScriboTests.ModelTests testSimilarityAboutPivot]' passed (0.001 seconds).
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.065 (0.069) seconds
+Test Case '-[ScriboTests.ShapeRecognizerTests testCirclesAndEllipses]' passed (0.048 seconds).
+Test Case '-[ScriboTests.ShapeRecognizerTests testHandwritingIsLeftAlone]' passed (0.001 seconds).
+Test Case '-[ScriboTests.ShapeRecognizerTests testLineIsStraightenedAndLevelled]' passed (0.001 seconds).
+Test Case '-[ScriboTests.ShapeRecognizerTests testOutlineIsClosedAndDense]' passed (0.001 seconds).
+Test Case '-[ScriboTests.ShapeRecognizerTests testRectanglesAtManyAngles]' passed (0.008 seconds).
+Test Case '-[ScriboTests.ShapeRecognizerTests testTrianglesAtManyAngles]' passed (0.007 seconds).
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.066 (0.068) seconds
+Test Case '-[ScriboTests.SmartTests testArithmeticAndPrecedence]' passed (0.001 seconds).
+Test Case '-[ScriboTests.SmartTests testBadInputIsExplainedNotAccepted]' passed (0.002 seconds).
+Test Case '-[ScriboTests.SmartTests testClassroomNotation]' passed (0.001 seconds).
+Test Case '-[ScriboTests.SmartTests testCurvesBreakAtAsymptotesButNotOnSteepLines]' passed (0.002 seconds).
+Test Case '-[ScriboTests.SmartTests testDiagramAlignsBoxesAndConnectsLines]' passed (0.001 seconds).
+Test Case '-[ScriboTests.SmartTests testGraphRepairsRanges]' passed (0.001 seconds).
+Test Case '-[ScriboTests.SmartTests testHighlighting]' passed (0.005 seconds).
+Test Case '-[ScriboTests.SmartTests testMapTreeAndLayout]' passed (0.001 seconds).
+Test Case '-[ScriboTests.SmartTests testNumberFormat]' passed (0.000 seconds).
+Test Case '-[ScriboTests.SmartTests testOldNotebooksStillOpen]' passed (0.005 seconds).
+Test Case '-[ScriboTests.SmartTests testSmartElementsSurviveStorage]' passed (0.015 seconds).
+Test Case '-[ScriboTests.SmartTests testTimelineLines]' passed (0.001 seconds).
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.034 (0.050) seconds
+Test Case '-[ScriboTests.StorageTests testBackupRestoreRoundTrip]' passed (0.021 seconds).
+Test Case '-[ScriboTests.StorageTests testCorruptBackupLeavesLibraryUntouched]' passed (0.010 seconds).
+Test Case '-[ScriboTests.StorageTests testCRC]' passed (0.001 seconds).
+Test Case '-[ScriboTests.StorageTests testDamagedPageThrowsInsteadOfLookingEmpty]' passed (0.006 seconds).
+Test Case '-[ScriboTests.StorageTests testDeletedPagesExpireAfter30Days]' passed (0.003 seconds).
+Test Case '-[ScriboTests.StorageTests testDocumentPackage]' passed (0.017 seconds).
+Test Case '-[ScriboTests.StorageTests testDuplicateIsIndependent]' passed (0.008 seconds).
+Test Case '-[ScriboTests.StorageTests testInterruptedWrites]' passed (0.003 seconds).
+Test Case '-[ScriboTests.StorageTests testNewerSchemaIsRefused]' passed (0.001 seconds).
+Test Case '-[ScriboTests.StorageTests testOneDamagedNotebookDoesNotHideOthers]' passed (0.007 seconds).
+Test Case '-[ScriboTests.StorageTests testRoundTrip]' passed (0.004 seconds).
+Test Case '-[ScriboTests.StorageTests testSearchIgnoresAccentsAndCase]' passed (0.001 seconds).
+Test Case '-[ScriboTests.StorageTests testSnippet]' passed (0.001 seconds).
+Test Case '-[ScriboTests.StorageTests testSyncFileNames]' passed (0.005 seconds).
+Test Case '-[ScriboTests.StorageTests testSyncPlan]' passed (0.001 seconds).
+Test Case '-[ScriboTests.StorageTests testZipRejectsPathTraversal]' passed (0.004 seconds).
+	 Executed 16 tests, with 0 failures (0 unexpected) in 0.094 (0.124) seconds
+Test Case '-[ScriboTests.StudyAppTests testBackupTravelsToThePCAndComesBack]' passed (0.798 seconds).
+Test Case '-[ScriboTests.StudyAppTests testCardsAndQuestionsFromNotes]' passed (3.405 seconds).
+Test Case '-[ScriboTests.StudyAppTests testExamFromNotesToMark]' passed (9.568 seconds).
+Test Case '-[ScriboTests.StudyAppTests testExamWithTheFormatOfAPEC]' passed (13.657 seconds).
+Test Case '-[ScriboTests.StudyAppTests testFolderFromTheFilesApp]' passed (0.186 seconds).
+Test Case '-[ScriboTests.StudyAppTests testFoldersComeFromThePCWithTheirStructure]' passed (8.549 seconds).
+Test Case '-[ScriboTests.StudyAppTests testLinksIndexAndHighlight]' passed (20.270 seconds).
+Test Case '-[ScriboTests.StudyAppTests testLongExamCoversTheSubjectInParts]' passed (19.419 seconds).
+Test Case '-[ScriboTests.StudyAppTests testMasksKeepTheirHistoryAndReview]' passed (3.398 seconds).
+Test Case '-[ScriboTests.StudyAppTests testNewSheetsRender]' passed (12.014 seconds).
+Test Case '-[ScriboTests.StudyAppTests testRemindersPlan]' passed (0.008 seconds).
+	 Executed 11 tests, with 0 failures (0 unexpected) in 91.272 (91.277) seconds
+Test Case '-[ScriboTests.StudyTests testAgenda]' passed (0.001 seconds).
+Test Case '-[ScriboTests.StudyTests testDueOnlyFromLiveNotebooks]' passed (0.000 seconds).
+Test Case '-[ScriboTests.StudyTests testExamGrade]' passed (0.001 seconds).
+Test Case '-[ScriboTests.StudyTests testGradesAreOrderedAndBounded]' passed (0.001 seconds).
+Test Case '-[ScriboTests.StudyTests testHeadings]' passed (0.001 seconds).
+Test Case '-[ScriboTests.StudyTests testIntervalsGrowAndFailuresReset]' passed (0.000 seconds).
+Test Case '-[ScriboTests.StudyTests testPeriodicTable]' passed (0.002 seconds).
+Test Case '-[ScriboTests.StudyTests testReviewLandsBeforeTheExam]' passed (0.001 seconds).
+Test Case '-[ScriboTests.StudyTests testSampleKeepsEveryPage]' passed (0.001 seconds).
+Test Case '-[ScriboTests.StudyTests testStudySurvivesAndDamageIsNotSilentlyReplaced]' passed (0.004 seconds).
+Test Case '-[ScriboTests.StudyTests testSubjectSearch]' passed (0.001 seconds).
+Test Case '-[ScriboTests.StudyTests testTableAndRegression]' passed (0.001 seconds).
+Test Case '-[ScriboTests.StudyTests testUnits]' passed (0.001 seconds).
+	 Executed 13 tests, with 0 failures (0 unexpected) in 0.014 (0.064) seconds
+Test Case '-[ScriboTests.SyllabusTests testOutlineSurvivesAndDamageOnlyMeansReadingAgain]' passed (0.003 seconds).
+Test Case '-[ScriboTests.SyllabusTests testPiecesLoseNothing]' passed (0.001 seconds).
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.005 (0.005) seconds
+	 Executed 99 tests, with 0 failures (0 unexpected) in 137.901 (138.056) seconds
+	 Executed 99 tests, with 0 failures (0 unexpected) in 137.901 (138.057) seconds
+Test Case '-[ScriboUITests.WritingUITests testWriteWithEveryToolAndSurviveAForcedQuit]' passed (80.901 seconds).
+	 Executed 1 test, with 0 failures (0 unexpected) in 80.901 (80.904) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 80.901 (80.905) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 80.901 (80.906) seconds
+** TEST SUCCEEDED **
+=== final
+    t =    48.38s     Check for interrupting elements affecting Window
+    t =    48.46s         Wait for com.apple.springboard to idle
+    t =    48.50s     Synthesize event
+    t =    48.50s         Find the Window at {{0.0, 0.0}, {834.0, 1210.0}}
+    t =    48.53s         Find the Window at {{0.0, 0.0}, {834.0, 1210.0}}
+    t =    48.54s         Find the Window (First Match)
+    t =    48.59s         Find the Window at {{0.0, 0.0}, {834.0, 1210.0}}
+    t =    48.62s         Find the Window at {{0.0, 0.0}, {834.0, 1210.0}}
+    t =    49.44s     Wait for dev.niltanya.scribo to idle
+    t =    49.45s Find the "Deshacer" Button
+    t =    49.53s Waiting 30.0s for "Pluma estilográfica" Button to exist
+    t =    50.60s     Checking `Expect predicate `existsNoRetry == 1` for object "Pluma estilográfica" Button`
+    t =    50.60s         Checking existence of `"Pluma estilográfica" Button`
+    t =    50.70s Tap "Pluma estilográfica" Button
+    t =    50.70s     Wait for dev.niltanya.scribo to idle
+    t =    50.70s     Find the "Pluma estilográfica" Button
+    t =    50.80s     Check for interrupting elements affecting "paintbrush.pointed" Button
+    t =    50.87s         Wait for com.apple.springboard to idle
+    t =    50.89s     Synthesize event
+    t =    51.19s     Wait for dev.niltanya.scribo to idle
+    t =    51.19s Press Window (First Match)[0.20, 0.62] for 0.1 seconds, then drag to Window (First Match)[0.80, 0.63] with velocity of 250.00 pixels per second, and then hold for 1.2 seconds 
+    t =    51.19s     Wait for dev.niltanya.scribo to idle
+    t =    51.20s     Find the Window (First Match)
+    t =    51.21s     Check for interrupting elements affecting Window
+    t =    51.31s         Wait for com.apple.springboard to idle
+    t =    51.34s     Synthesize event
+    t =    51.34s         Find the Window at {{0.0, 0.0}, {834.0, 1210.0}}
+    t =    51.39s         Find the Window at {{0.0, 0.0}, {834.0, 1210.0}}
+    t =    51.40s         Find the Window (First Match)
+    t =    51.45s         Find the Window at {{0.0, 0.0}, {834.0, 1210.0}}
+    t =    51.48s         Find the Window at {{0.0, 0.0}, {834.0, 1210.0}}
+    t =    55.04s     Wait for dev.niltanya.scribo to idle
+    t =    56.22s Waiting 30.0s for "Pluma estilográfica" Button to exist
+    t =    57.27s     Checking `Expect predicate `existsNoRetry == 1` for object "Pluma estilográfica" Button`
+    t =    57.28s         Checking existence of `"Pluma estilográfica" Button`
+    t =    57.37s Tap "Pluma estilográfica" Button
+    t =    57.37s     Wait for dev.niltanya.scribo to idle
+    t =    57.38s     Find the "Pluma estilográfica" Button
+    t =    57.48s     Check for interrupting elements affecting "paintbrush.pointed" Button
+    t =    57.54s         Wait for com.apple.springboard to idle
+    t =    57.57s     Synthesize event
+    t =    57.87s     Wait for dev.niltanya.scribo to idle
+    t =    59.56s Tap Window (First Match)[0.50, 0.90]
+    t =    59.56s     Wait for dev.niltanya.scribo to idle
+    t =    59.56s     Find the Window (First Match)
+    t =    59.57s     Check for interrupting elements affecting Window
+    t =    59.65s         Wait for com.apple.springboard to idle
+    t =    59.68s     Synthesize event
+    t =    59.68s         Find the Window at {{0.0, 0.0}, {834.0, 1210.0}}
+    t =    59.70s         Find the Window at {{0.0, 0.0}, {834.0, 1210.0}}
+    t =    59.72s         Find the Window at {{0.0, 0.0}, {834.0, 1210.0}}
+    t =    60.03s     Wait for dev.niltanya.scribo to idle
+    t =    60.38s Waiting 30.0s for "Páginas" Button to exist
+    t =    61.45s     Checking `Expect predicate `existsNoRetry == 1` for object "Páginas" Button`
+    t =    61.45s         Checking existence of `"Páginas" Button`
+    t =    61.51s Tap "Páginas" Button
+    t =    61.51s     Wait for dev.niltanya.scribo to idle
+    t =    61.52s     Find the "Páginas" Button
+    t =    61.58s     Check for interrupting elements affecting "Páginas" Button
+    t =    61.65s         Wait for com.apple.springboard to idle
+    t =    61.67s     Synthesize event
+    t =    62.02s     Wait for dev.niltanya.scribo to idle
+    t =    64.66s Waiting 30.0s for "Hecho" Button to exist
+    t =    65.69s     Checking `Expect predicate `existsNoRetry == 1` for object "Hecho" Button`
+    t =    65.69s         Checking existence of `"Hecho" Button`
+    t =    65.86s Tap "Hecho" Button
+    t =    65.86s     Wait for dev.niltanya.scribo to idle
+    t =    65.86s     Find the "Hecho" Button
+    t =    66.01s     Check for interrupting elements affecting "Hecho" Button
+    t =    66.10s         Wait for com.apple.springboard to idle
+    t =    66.13s     Synthesize event
+    t =    66.44s     Wait for dev.niltanya.scribo to idle
+    t =    68.81s Terminate dev.niltanya.scribo:8429
+2026-12-27 21:16:42.505 xcodebuild[2016:9846] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-27 21:16:42.506 xcodebuild[2016:9846] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-27 21:16:42.507 xcodebuild[2016:9846] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+    t =    69.86s Open dev.niltanya.scribo
+    t =    69.86s     Launch dev.niltanya.scribo
+2026-12-27 21:16:43.536 xcodebuild[2016:9846] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-12-27 21:16:43.536 xcodebuild[2016:9846] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-27 21:16:43.558 xcodebuild[2016:9846] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+    t =    70.08s         Setting up automation session
+    t =    72.74s         Wait for dev.niltanya.scribo to idle
+    t =    74.99s Waiting 30.0s for Button (First Match) to exist
+    t =    76.07s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    76.07s         Checking existence of `Button (First Match)`
+    t =    76.39s Tap Button (First Match)
+    t =    76.39s     Wait for dev.niltanya.scribo to idle
+    t =    76.40s     Find the Button (First Match)
+    t =    76.53s     Check for interrupting elements affecting "Prueba real, 1 pág. · hace 17 segundos" Button
+    t =    76.60s         Wait for com.apple.springboard to idle
+    t =    76.62s     Synthesize event
+    t =    76.93s     Wait for dev.niltanya.scribo to idle
+    t =    77.20s Waiting 30.0s for "Bolígrafo" Button to exist
+    t =    78.21s     Checking `Expect predicate `existsNoRetry == 1` for object "Bolígrafo" Button`
+    t =    78.21s         Checking existence of `"Bolígrafo" Button`
+    t =    80.48s Tear Down
+Test Case '-[ScriboUITests.WritingUITests testWriteWithEveryToolAndSurviveAForcedQuit]' passed (80.901 seconds).
+Test Suite 'WritingUITests' passed at 2026-12-27 21:16:54.574.
+	 Executed 1 test, with 0 failures (0 unexpected) in 80.901 (80.904) seconds
+Test Suite 'ScriboUITests.xctest' passed at 2026-12-27 21:16:54.574.
+	 Executed 1 test, with 0 failures (0 unexpected) in 80.901 (80.905) seconds
+Test Suite 'All tests' passed at 2026-12-27 21:16:54.574.
+	 Executed 1 test, with 0 failures (0 unexpected) in 80.901 (80.906) seconds
+2026-12-27 21:16:54.613 xcodebuild[2016:9846] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-27 21:16:54.613 xcodebuild[2016:9846] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-27 21:16:54.614 xcodebuild[2016:9846] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-27 21:16:54.684 xcodebuild[2016:9846] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-27 21:16:54.685 xcodebuild[2016:9846] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-27 21:16:54.685 xcodebuild[2016:9846] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-27 21:17:10.170 xcodebuild[2016:9846] [MT] IDETestOperationsObserverDebug: 310.209 elapsed -- Testing started completed.
+2026-12-27 21:17:10.170 xcodebuild[2016:9846] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-27 21:17:10.170 xcodebuild[2016:9846] [MT] IDETestOperationsObserverDebug: 310.209 sec, +310.209 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/Library/Developer/Xcode/DerivedData/Scribo-fvbhjnkkphxjbtaajaydzztujjwv/Logs/Test/Test-Scribo-2026.12.27_21-11-37-+0000.xcresult
+
+** TEST SUCCEEDED **
+
+Testing started
