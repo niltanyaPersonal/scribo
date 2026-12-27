@@ -50,9 +50,10 @@ TAREAS = {
                  "Si el original parte de un contexto, una situación o unos datos, inventa otros distintos, concretos y completos: todo lo necesario para resolverlo tiene que estar escrito y ser coherente. Si un dato tiene que cumplir una condición, elige primero la solución y calcula el dato a partir de ella. El contenido sale de los apuntes. El enunciado se entiende sin tenerlos delante: no menciones los apuntes ni números de proposición, apartado o página, ni pidas mirar figuras. "
                  "En «contexto», la situación y los datos comunes, sin preguntas. En «lista», los apartados: cada pregunta por separado, sin letra delante, con sus puntos y su solución correcta y breve. En «tema», el tema en pocas palabras; en «pagina», el número del trozo donde se explica. "
                  "Escribe las fórmulas en texto normal con símbolos Unicode, nunca en LaTeX. ",
-    "comprobar": "Eres un profesor universitario muy riguroso. Resuelve en {idioma} este ejercicio de examen para preparar la hoja de soluciones. Comprueba cada resultado contra la definición y con un caso pequeño antes de darlo por bueno. "
-                 "En «solucion» escribe la solución de cada apartado empezando por su letra, breve y con su justificación. En «valido» pon false solo si el ejercicio no se puede resolver: faltan datos, se contradice o un apartado no pregunta nada. "
-                 "Escribe las fórmulas en texto normal con símbolos Unicode, sin LaTeX. ",
+    "comprobar": "Eres un profesor universitario muy riguroso que revisa un examen antes de ponerlo. Resuelve en {idioma} solo el apartado que se te indica; si usa resultados de los anteriores, los tienes resueltos. "
+                 "En «desarrollo», resuélvelo paso a paso con todos los cálculos y comprueba cada afirmación del enunciado: si pide demostrar algo, busca primero un contraejemplo pequeño; si da datos, comprueba que son compatibles entre sí. "
+                 "En «valido», pon false si lo que pide demostrar es falso, si los datos se contradicen, si faltan datos o si no pregunta nada; si se puede resolver, true. "
+                 "En «solucion», la solución definitiva para la hoja de soluciones: breve, con los resultados y su justificación, sin dudas ni rectificaciones. Escribe las fórmulas en texto normal con símbolos Unicode, sin LaTeX. ",
     "ayuda_pista": AYUDA + "Da solo una pista: una pregunta o una observación que le haga ver por dónde seguir. No des el paso ni ningún resultado.",
     "ayuda_paso": AYUDA + "Explícale únicamente el siguiente paso que le falta y por qué se hace así, sin darle el resultado de ese paso. No sigas más allá ni des el resultado final.",
     "ayuda_idea": AYUDA + "Recuérdale la teoría que necesita para esta pregunta, con un ejemplo pequeño de datos distintos. No digas nada sobre los datos ni los resultados del ejercicio: que los saque él.",
@@ -84,20 +85,21 @@ def _lista(campos): return {"type": "object", "properties": {"lista": {"type": "
 FORMATOS = {"tarjetas": _lista({"pregunta": _t, "respuesta": _t, "pagina": {"type": "integer"}}),
             "examen": _lista({"enunciado": _t, "solucion": _t, "tema": _t, "puntos": _n, "pagina": {"type": "integer"}}),
             "ejercicio": {"type": "object", "properties": {"contexto": _t, **_lista({"pregunta": _t, "puntos": _n, "solucion": _t})["properties"], "tema": _t, "pagina": {"type": "integer"}}, "required": ["contexto", "lista", "tema", "pagina"]},
-            "comprobar": {"type": "object", "properties": {"valido": {"type": "boolean"}, "solucion": _t}, "required": ["valido", "solucion"]},
+            "comprobar": {"type": "object", "properties": {"desarrollo": _t, "valido": {"type": "boolean"}, "solucion": _t}, "required": ["desarrollo", "valido", "solucion"]},
             "temario": _lista({"tema": _t, "contenido": _t, "pagina": {"type": "integer"}}),
             "formato": {"type": "object", "properties": {"minutos": {"type": "integer"}, **_lista({"titulo": _t, "tipo": _t, "puntos": _n, "apartados": {"type": "integer"}, "descripcion": _t, "temas": _t})["properties"]}, "required": ["minutos", "lista"]},
             "calificar": {"type": "object", "properties": {"nota": _n, "comentario": _t}, "required": ["nota", "comentario"]}}
 # Pensar antes de contestar tarda más y solo compensa donde hay cálculos.
-PIENSA = {"revisar", "resolver", "examen", "calificar", "comprobar"}
-DUDA = re.compile(r"\b(?:relea(?:mos|yendo)|reinterpret(?:amos|emos|ando)|revisi[oó]n del enunciado|enunciado original|quiz[aá]s? el enunciado|error en el enunciado|el enunciado (?:es|parece) (?:incorrecto|err[oó]neo|contradictorio)|ajustemos el)\b", re.I)
+PIENSA = {"revisar", "resolver", "examen", "calificar"}
+DUDA = re.compile(r"\b(?:relea(?:mos|yendo)|reinterpret(?:amos|emos|ando)|revisi[oó]n del enunciado|enunciado original|quiz[aá]s? el enunciado|error en el enunciado|el enunciado (?:es|parece) (?:incorrecto|err[oó]neo|contradictorio)|ajustemos el|revisemos|corregimos|corrijamos|asumamos que el (?:ejercicio|enunciado)|(?:ejercicio|enunciado) parece tener|premisa del ejercicio|debemos ajustar)\b", re.I)
 TILDES = str.maketrans("aeiouAEIOU", "áéíóúÁÉÍÓÚ")
 SUPER = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 SIMBOLOS = {"\\rightarrow": "→", "\\implies": "⇒", "\\div": "÷", "\\alpha": "α", "\\beta": "β", "\\theta": "θ", "\\lambda": "λ", "\\Delta": "Δ", "\\cdot": "·", "\\times": "×", "\\leq": "≤", "\\geq": "≥", "\\neq": "≠", "\\pm": "±", "\\pi": "π", "\\infty": "∞", "\\int": "∫", "\\sum": "∑", "\\to": "→", "\\approx": "≈", "\\Rightarrow": "⇒",
             "\\ge": "≥", "\\le": "≤", "\\ne": "≠", "\\ll": "≪", "\\gg": "≫", "\\in": "∈", "\\notin": "∉", "\\subseteq": "⊆", "\\subset": "⊂", "\\cup": "∪", "\\cap": "∩", "\\emptyset": "∅", "\\setminus": "∖", "\\forall": "∀", "\\exists": "∃", "\\neg": "¬",
             "\\land": "∧", "\\lor": "∨", "\\mid": "|", "\\equiv": "≡", "\\sim": "∼", "\\partial": "∂", "\\nabla": "∇", "\\prod": "∏", "\\ldots": "…", "\\dots": "…", "\\cdots": "⋯", "\\leftrightarrow": "↔", "\\Leftrightarrow": "⇔", "\\gamma": "γ", "\\delta": "δ", "\\epsilon": "ε", "\\varepsilon": "ε", "\\mu": "μ",
-            "\\rho": "ρ", "\\sigma": "σ", "\\tau": "τ", "\\phi": "φ", "\\varphi": "φ", "\\omega": "ω", "\\Omega": "Ω", "\\Theta": "Θ", "\\Sigma": "Σ", "\\chi": "χ", "\\psi": "ψ", "\\eta": "η", "\\kappa": "κ", "\\xi": "ξ", "\\Gamma": "Γ", "\\Lambda": "Λ", "\\Phi": "Φ", "\\Pi": "Π", "\\oplus": "⊕", "\\perp": "⊥"}
-EXACTAS = {"traducir", "corregir", "transcribir", "formula", "codigo", "cronologia", "mapa", "formato", "temario"}
+            "\\rho": "ρ", "\\sigma": "σ", "\\tau": "τ", "\\phi": "φ", "\\varphi": "φ", "\\omega": "ω", "\\Omega": "Ω", "\\Theta": "Θ", "\\Sigma": "Σ", "\\chi": "χ", "\\psi": "ψ", "\\eta": "η", "\\kappa": "κ", "\\xi": "ξ", "\\Gamma": "Γ", "\\Lambda": "Λ", "\\Phi": "Φ", "\\Pi": "Π", "\\oplus": "⊕", "\\perp": "⊥",
+            "\\triangle": "Δ", "\\bigcup": "⋃", "\\bigcap": "⋂", "\\textgreater": ">", "\\textless": "<", "\\langle": "⟨", "\\rangle": "⟩", "\\lfloor": "⌊", "\\rfloor": "⌋", "\\lceil": "⌈", "\\rceil": "⌉", "\\nu": "ν", "\\ell": "ℓ", "\\quad": " ", "\\star": "⋆", "\\circ": "∘", "\\iff": "⇔", "\\mapsto": "↦"}
+EXACTAS = {"traducir", "corregir", "transcribir", "formula", "codigo", "cronologia", "mapa", "formato", "temario", "comprobar"}
 
 # La transcripción va por procesador: no hace esperar a las preguntas.
 gpu, oido, mesa = threading.Lock(), threading.Lock(), threading.Lock()
@@ -124,7 +126,10 @@ def sin_latex(t):
     """El modelo a veces cuela LaTeX aunque se le pida que no; en la app se vería en crudo."""
     t = re.sub(r"\$\$(.+?)\$\$|\$(?! )([^$\n]+?)(?<! )\$", lambda m: m[1] or m[2], t, flags=re.S)
     t = re.sub(r"\\(?:[bB]igg?[lr]?(?![A-Za-z])|[\[\](){}])", lambda m: m[0][1] if m[0][1] in "{}" else "", t)
-    t = re.sub(r"\\(?:text|mathrm|mathbf|operatorname)\{([^{}]*)\}", r"\1", t)
+    t = re.sub(r"\\(?:text|mathrm|mathbf|mathcal|mathbb|operatorname)\{([^{}]*)\}", r"\1", t)
+    t = re.sub(r"\\(?:bar|overline)(?:\{(\w+)\}|\s*(\w))", lambda m: "".join(c + "\u0305" for c in m[1] or m[2]), t)
+    t = re.sub(r"\\[dt]?binom\{([^{}]+)\}\{([^{}]+)\}", r"C(\1, \2)", t)
+    t = re.sub(r"\\(?:text|display)style(?=\\| )\s*", "", t)
     corto = lambda x: x if re.fullmatch(r"-?[\w.,²³]+", x) else f"({x})"
     for _ in range(6):  # de dentro hacia fuera
         n = re.sub(r"\^\{?(-?\d+)\}?", lambda m: m[1].translate(SUPER), t)
@@ -160,7 +165,8 @@ def limpiar(tarea, t):
 def ordenar(tarea, t, valor=0):
     """Convierte el JSON del modelo en datos comprobados. Lo que venga a medias se descarta."""
     # Un «\\text» o un «\\frac» sin doblar la barra se leería como tabulador o salto de página.
-    try: d = json.loads(re.sub(r"(?<!\\)\\(?=(?:text|times|to|theta|tau|frac|forall|big|beta|binom|bar|rho|right|neq|nabla|neg|notin)(?![a-z]))", r"\\\\", t))
+    # Un tabulador o un retroceso pegado a una letra no es texto de verdad: es LaTeX sin doblar la barra.
+    try: d = json.loads(re.sub(r"(?<!\\)\\(?=[tbfr][A-Za-z]|(?:neq?|nabla|neg|notin|nu|nmid)(?![a-z])|u(?![0-9a-fA-F]{4}))", r"\\\\", t))
     except ValueError: raise Fallo(502, "La IA no ha terminado la respuesta. Prueba con menos páginas.")
     if not isinstance(d, dict): raise Fallo(502, "La IA ha dado una respuesta que no se entiende.")
     if tarea == "calificar":
@@ -184,16 +190,13 @@ def ordenar(tarea, t, valor=0):
         if not partes: raise Fallo(502, "La IA no ha terminado el ejercicio.")
         # Si se corrige a sí misma mientras lo resuelve, el enunciado está mal: mejor pedir otro que corregirlo.
         if any(DUDA.search(x["solucion"]) for x in partes): raise Fallo(502, "La IA ha preparado un ejercicio con un error. Prueba otra vez.")
-        pesos = [x["puntos"] if isinstance(x.get("puntos"), (int, float)) and x["puntos"] > 0 else 0 for x in partes]
-        if not all(pesos): pesos = [1] * len(partes)
-        letra = lambda i: "" if len(partes) == 1 else f"{'abcdefghijklmnopqrst'[i]}) "
         limpio = lambda t: re.sub(r"^\s*(?:[a-zA-Z]\)|\d+[.)])\s+", "", sin_latex(t).strip())
-        puntos = lambda i: "" if len(partes) == 1 else f"({round(valor * pesos[i] / sum(pesos), 2):g} p.) ".replace(".", ",", 1).replace("p,)", "p.)") if valor else ""
-        return [{"enunciado": "\n\n".join(t for t in [sin_latex(str(d.get("contexto") or "")).strip()] + [letra(i) + puntos(i) + limpio(x["pregunta"]) for i, x in enumerate(partes)] if t),
-                 "solucion": "\n".join(letra(i) + limpio(x["solucion"]) for i, x in enumerate(partes)), "tema": sin_latex(str(d.get("tema") or "")), "pagina": d["pagina"] if isinstance(d.get("pagina"), int) else 0}]
+        lista = [{"pregunta": limpio(x["pregunta"]), "solucion": limpio(x["solucion"]), "puntos": x["puntos"] if isinstance(x.get("puntos"), (int, float)) and x["puntos"] > 0 else 0} for x in partes]
+        contexto = sin_latex(str(d.get("contexto") or "")).strip()
+        return [{**examen.componer(contexto, lista, valor), "contexto": contexto, "apartados": lista, "tema": sin_latex(str(d.get("tema") or "")), "pagina": d["pagina"] if isinstance(d.get("pagina"), int) else 0}]
     if tarea == "comprobar":
         if not isinstance(d.get("solucion"), str) or not d["solucion"].strip(): raise Fallo(502, "La IA no ha podido comprobar la solución.")
-        return [{"solucion": sin_latex(d["solucion"]).strip(), "valido": d.get("valido") is not False}]
+        return [{"solucion": re.sub(r"^\s*[a-zA-Z]\)\s+", "", sin_latex(d["solucion"]).strip()), "valido": d.get("valido") is not False and not DUDA.search(d["solucion"])}]
     textos = ("pregunta", "respuesta") if tarea == "tarjetas" else ("enunciado", "solucion", "tema")
     salida = []
     for x in d.get("lista") or []:
@@ -223,7 +226,7 @@ def turno(fondo):
 def preguntar(p, cancelado=lambda: False, fondo=False):
     tarea = p.get("tarea")
     if tarea not in TAREAS: raise Fallo(400, "Tarea desconocida.")
-    texto, pregunta = str(p.get("texto") or "")[:MAX_TEXTO if tarea not in PIENSA else 14_000], str(p.get("pregunta") or "")[:2000]
+    texto, pregunta = str(p.get("texto") or "")[:MAX_TEXTO if tarea not in PIENSA else 14_000], str(p.get("pregunta") or "")[:4000 if tarea == "ejercicio" else 2000]
     imagenes = [p[k] for k in ("imagen", "imagen2", "imagen3") if p.get(k)]
     for i in imagenes:
         try: base64.b64decode(i, validate=True)
@@ -255,7 +258,7 @@ def preguntar(p, cancelado=lambda: False, fondo=False):
     cuerpo = {"model": p.get("_modelo") or MODELO, "stream": True, "keep_alive": "10m",
               "think": tarea in PIENSA,
               "messages": [{"role": "system", "content": sistema}, mensaje],
-              "options": {"num_ctx": 12288, "num_predict": 6000 if tarea in PIENSA else 3500 if tarea in ("tarjetas", "temario") else 2500, "temperature": 0.1 if tarea in EXACTAS else 0.4}}
+              "options": {"num_ctx": 12288, "num_predict": 6000 if tarea in PIENSA else 3500 if tarea in ("tarjetas", "temario", "comprobar") else 2500, "temperature": 0.1 if tarea in EXACTAS else 0.4}}
     if tarea in FORMATOS: cuerpo["format"] = FORMATOS[tarea]
     if tarea == "ejercicio":
         n = max(1, numero("apartados", 12))

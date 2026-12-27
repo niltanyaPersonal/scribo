@@ -204,14 +204,15 @@ class Pruebas(unittest.TestCase):
                 if any(m in q["texto"] and q["texto"].count("\n[") >= n for m, n in malas): raise s.Fallo(502, "no")
                 d = [{"tema": "Tema " + q["texto"][4:12], "contenido": "c", "pagina": 1}]
             elif t == "formato": d = [{"titulo": str(i), "tipo": "problema", "puntos": v, "apartados": 2, "descripcion": "d", "temas": "", "minutos": 90} for i, v in ((1, 25.0), (2, 75.0))]
-            elif t == "ejercicio": d = [{"enunciado": f"E{len(pedidas)}", "solucion": "borrador", "tema": "t", "pagina": 1}]
+            elif t == "ejercicio": d = [{"contexto": "C", "apartados": [{"pregunta": f"P{len(pedidas)}{i}", "solucion": "borrador", "puntos": 1} for i in range(q["apartados"])], "tema": "t", "pagina": 1}]
             elif t == "comprobar":
                 comprobadas[0] += 1
-                d = [{"valido": comprobadas[0] != 1, "solucion": "buena"}]
+                d = [{"valido": self.vale(comprobadas[0]), "solucion": "buena"}]
             else: d = [{"enunciado": "a", "solucion": "b", "tema": "t", "puntos": 1.0, "pagina": 1}] * q["cantidad"]
             return {"datos": d}
         return f, pedidas
 
+    vale = staticmethod(lambda n: n != 1)
     def hacer(self, p, f, **k): return x.Examen(p, f, s.Fallo, lambda: None, lambda *a: None, lambda: False, **k).hacer()
 
     def test_simulacro_entero_como_la_pec(self):
@@ -219,8 +220,9 @@ class Pruebas(unittest.TestCase):
         r = self.hacer(self.encargo(), f)
         self.assertEqual(sum(q["tarea"] == "temario" for q in pedidas), 7, "Tiene que leer todas las partes, PEC incluida")
         self.assertEqual([q["puntos"] for q in r["preguntas"]], [2.5, 7.5])
-        self.assertEqual({q["solucion"] for q in r["preguntas"]}, {"buena"})
-        self.assertEqual(sum(q["tarea"] == "ejercicio" for q in pedidas), 3, "El que no se puede resolver se redacta de nuevo")
+        self.assertEqual({q["solucion"] for q in r["preguntas"]}, {"a) buena\nb) buena"})
+        self.assertIn("b) (1,25 p.) P", r["preguntas"][0]["enunciado"])
+        self.assertEqual([q["apartados"] for q in pedidas if q["tarea"] == "ejercicio"], [2, 1, 2], "Solo se cambia el apartado que no se puede resolver")
         self.assertEqual((r["minutos"], len(r["leido"]), r["aviso"], r["preguntas"][0]["doc"]), (90, 7, "", "T"))
         # La segunda vez no lee nada: ni lo que manda el iPad ni lo que recuerda el PC.
         f, pedidas = self.ia()
@@ -229,6 +231,20 @@ class Pruebas(unittest.TestCase):
         r2 = self.hacer(p, f, leer=r["leido"].get)
         self.assertFalse([q for q in pedidas if q["tarea"] in ("temario", "formato")])
         self.assertEqual(len(set(r["cubiertos"]) | set(r2["cubiertos"])), 6, "Repite temas cuando aún quedan nuevos")
+
+    def test_un_ejercicio_sin_arreglo_no_se_da_por_bueno(self):
+        f, pedidas = self.ia()
+        with mock.patch.object(Pruebas, "vale", staticmethod(lambda n: False)): self.assertRaises(x.NoSale, self.hacer, self.encargo(), f)
+        # Tras tres cambios, el apartado malo se quita y los puntos se reparten entre los demás.
+        f, pedidas = self.ia()
+        p = self.encargo(estructura=[{"titulo": "1", "tipo": "t", "puntos": 1.0, "apartados": 3, "descripcion": "d", "temas": ""}])
+        with mock.patch.object(Pruebas, "vale", staticmethod(lambda n: n in (1, 6))): r = self.hacer(p, f)
+        self.assertEqual((r["preguntas"][0]["enunciado"].count("(5 p.)"), r["preguntas"][0]["solucion"]), (2, "a) buena\nb) buena"))
+
+    def test_latex_con_la_barra_sin_doblar(self):
+        d = r'{"valido":true,"solucion":"\triangle(G)=3, \bar{G}, \textstyle\bigcup A, m \textgreater 3, \binom{7}{2}\nfin"}'.replace("\\\\", "\\")
+        self.assertEqual(s.ordenar("comprobar", d)[0]["solucion"], "Δ(G)=3, G\u0305, ⋃ A, m > 3, C(7, 2)\nfin")
+        self.assertFalse(s.ordenar("comprobar", '{"valido":true,"solucion":"Es un árbol. Revisemos: no puede ser."}')[0]["valido"])
 
     def test_si_se_atasca_lee_por_mitades_y_lo_que_no_lee_lo_dice(self):
         f, _ = self.ia([("tema2", 1)])

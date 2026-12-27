@@ -101,6 +101,16 @@ def juntar(listas):
     return out
 
 
+def componer(contexto, lista, valor):
+    """Enunciado y solución completos, con las letras y los puntos de cada apartado."""
+    pesos = [x["puntos"] for x in lista]
+    if not all(pesos): pesos = [1] * len(lista)
+    letra = lambda i: "" if len(lista) == 1 else f"{chr(97 + i)}) "
+    vale = lambda i: f"({round(valor * pesos[i] / sum(pesos), 2):g} p.) ".replace(".", ",", 1).replace("p,)", "p.)") if valor and len(lista) > 1 else ""
+    return {"enunciado": "\n\n".join(t for t in [contexto] + [letra(i) + vale(i) + x["pregunta"] for i, x in enumerate(lista)] if t),
+            "solucion": "\n".join(letra(i) + x["solucion"] for i, x in enumerate(lista))}
+
+
 def trozos(hojas, limite):
     out, n = [], 0
     for h in hojas:
@@ -233,21 +243,44 @@ class Examen:
             formato = (f"Tipo: {x['tipo']}. Apartados: {x['apartados'] or 'ninguno'}. Vale {decir(valen[i])} puntos sobre 10"
                        + (f"; en el original, {decir(x['puntos'])}: conserva la proporción entre apartados" if x["puntos"] > 0 else "") + ".\n" + x["descripcion"])
             encargo, muestra = self.encargo(plan[i], hechas), self.muestra(original, de[i], 2_600) + self.en_las_pecs(plan[i])
-            hecha = dudosa = None
-            # Se redacta y después se resuelve a ciegas: así la solución no arrastra los errores de quien lo inventó.
-            # Si no se puede resolver, o la IA se atasca al hacerlo, lo normal es que el enunciado esté mal: se redacta otro.
+            hecha = None
             for intento in range(3):
                 self.avisar(f"{'Rehaciendo' if intento else 'Redactando'} el ejercicio {i + 1} de {len(partes)}", avance)
-                try: q = self.pregunta(self.pedir("ejercicio", texto=numerar(hojas, 9_000), pregunta=encargo, modelo=muestra, formato=formato, apartados=x["apartados"], valor=valen[i])[0], hojas)
+                try: q = self.pedir("ejercicio", texto=numerar(hojas, 9_000), pregunta=encargo, modelo=muestra, formato=formato, apartados=x["apartados"], valor=valen[i])[0]
                 except (self.fallo, IndexError): continue
-                q["puntos"] = valen[i]
-                self.avisar(f"Comprobando la solución del ejercicio {i + 1} de {len(partes)}", avance + 0.1 / len(partes))
-                try: c = self.pedir("comprobar", texto="Ejercicio:\n" + q["enunciado"])[0]
-                except (self.fallo, IndexError): dudosa = {**q, "dudosa": True}; continue
-                if c["valido"]: hecha = {**q, "solucion": c["solucion"]}; break
-            if hecha or dudosa: hechas.append(hecha or dudosa)
+                buenos = self.comprobar(q, hojas, lambda j: self.avisar(f"Comprobando el ejercicio {i + 1} de {len(partes)}: apartado {j + 1} de {len(q['apartados'])}", avance + 0.2 / len(partes) * (j + 1) / (len(q["apartados"]) + 1)))
+                # Con la mitad de los apartados mal, el problema es el enunciado común.
+                if len(buenos) * 2 > len(q["apartados"]) or len(buenos) == 1 == len(q["apartados"]):
+                    hecha = self.pregunta({**q, **componer(q["contexto"], buenos, valen[i]), "puntos": valen[i]}, hojas)
+                    break
+            if hecha: hechas.append(hecha)
             else: faltan.append(str(i + 1))
         return hechas, plan, faltan
+
+    def comprobar(self, q, hojas, avisar):
+        """Resuelve cada apartado a ciegas, sin ver la solución de quien lo inventó, que arrastraría sus errores.
+        El que no se puede resolver se cambia por otro; si tampoco sale, se quita. Devuelve los buenos."""
+        buenos, cambios = [], 0
+        for j, a in enumerate(q["apartados"]):
+            avisar(j)
+            while a:
+                antes = "\n\n".join(f"{chr(97 + k)}) {b['pregunta']}\nSolución: {b['solucion'][:600]}" for k, b in enumerate(buenos))
+                t = f"Enunciado común:\n{q['contexto']}\n\n" + (f"Apartados anteriores, ya resueltos:\n{antes}\n\n" if antes else "") + f"Apartado que tienes que resolver:\n{chr(97 + len(buenos))}) {a['pregunta']}"
+                try: r = self.pedir("comprobar", texto=t)[0]
+                except (self.fallo, IndexError): r = {"valido": False}
+                if r["valido"]: buenos.append({**a, "solucion": r["solucion"]}); break
+                if cambios == 3: break
+                cambios += 1
+                a = self.otro_apartado(q, buenos, a, hojas)
+        return buenos
+
+    def otro_apartado(self, q, buenos, malo, hojas):
+        ya = "\n".join("- " + b["pregunta"][:400] for b in buenos)
+        encargo = (f"El ejercicio ya está empezado. Este es su enunciado común, que no puedes cambiar:\n{q['contexto'][:1500]}\n\n" + (f"Apartados que ya tiene:\n{ya}\n\n" if ya else "")
+                   + f"Este apartado no sirve, porque pide demostrar algo falso o no se puede resolver con esos datos:\n{malo['pregunta'][:600]}\n\nEscribe en su lugar un único apartado distinto, del mismo tipo, correcto y que se pueda resolver solo con ese enunciado. Compruébalo antes.")
+        try: n = self.pedir("ejercicio", texto=numerar(hojas, 9_000), pregunta=encargo, formato="Un solo apartado para un ejercicio que ya tiene enunciado común.", apartados=1)[0]["apartados"][0]
+        except (self.fallo, IndexError): return None
+        return {**n, "puntos": malo["puntos"]}
 
     def pregunta(self, x, hojas):
         n = x.get("pagina") or 0
