@@ -26,6 +26,10 @@ El simulador no reproduce presión, inclinación, latencia ni rechazo de la palm
 
 **Datos.** Autoguardado, recuperación, copia completa en ZIP con restauración verificada, cuaderno suelto `.scribo` y sincronización opcional con una carpeta.
 
+**Estudio.** Gráficas de hasta cinco funciones, calculadora, fórmulas LaTeX, bloques de código con colores en once lenguajes, líneas de tiempo y mapas conceptuales. Son objetos: se mueven, escalan y vuelven a editar. Modo diagrama (endereza al dibujar) y «Enderezar diagrama» sobre una selección. Diccionario y traducción de Apple. Grabación de clases.
+
+**IA en el PC (opcional).** Carpeta `Servidor/`: explicar, dar pistas, buscar errores, resumir, preguntar, definir, traducir, corregir, pasar a limpio fórmulas y código, crear cronologías y mapas, y transcribir clases. El resultado nunca sustituye a los apuntes: se revisa y se inserta aparte.
+
 ## Limitaciones
 
 | Tema | Motivo | Alternativa incluida |

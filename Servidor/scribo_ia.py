@@ -4,7 +4,7 @@ Hace de puente entre el iPad y Ollama. Solo escucha en este PC (127.0.0.1); Tail
 dentro de tu red privada. Exige un código y solo ofrece lo que Scribo necesita: desde fuera no se
 pueden borrar ni descargar modelos. No guarda ni registra el contenido de los apuntes.
 """
-import base64, binascii, hmac, json, os, re, secrets, sys, tempfile, threading, time, urllib.error, urllib.request, uuid
+import base64, binascii, hmac, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -45,7 +45,8 @@ SUPER = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 SIMBOLOS = {"\\rightarrow": "→", "\\implies": "⇒", "\\div": "÷", "\\alpha": "α", "\\beta": "β", "\\theta": "θ", "\\lambda": "λ", "\\Delta": "Δ", "\\cdot": "·", "\\times": "×", "\\leq": "≤", "\\geq": "≥", "\\neq": "≠", "\\pm": "±", "\\pi": "π", "\\infty": "∞", "\\int": "∫", "\\sum": "∑", "\\to": "→", "\\approx": "≈", "\\Rightarrow": "⇒"}
 EXACTAS = {"traducir", "corregir", "transcribir", "formula", "codigo", "cronologia", "mapa"}
 
-gpu = threading.Lock()
+# La transcripción va por procesador: no hace esperar a las preguntas.
+gpu, oido = threading.Lock(), threading.Lock()
 trabajos, cerrojo = {}, threading.Lock()
 
 
@@ -133,17 +134,31 @@ def preguntar(p):
     return {"texto": t, "lenguaje": lenguaje, "cortado": d.get("done_reason") == "length"}
 
 
+def leer_audio(ruta):
+    """A 16 kHz mono. Un final dañado (la app se cerró grabando) no impide usar lo anterior."""
+    import av, numpy as np
+    trozos = []
+    with av.open(ruta) as f:
+        cambio = av.AudioResampler(format="s16", layout="mono", rate=16000)
+        try:
+            for cuadro in f.decode(audio=0): trozos += [c.to_ndarray().reshape(-1) for c in cambio.resample(cuadro)]
+        except av.error.FFmpegError:
+            if not trozos: raise
+        trozos += [c.to_ndarray().reshape(-1) for c in cambio.resample(None)]
+    return np.concatenate(trozos).astype(np.float32) / 32768 if trozos else np.zeros(1600, np.float32)
+
+
 voz = None
 def transcribir(id_, ruta):
     global voz
     def poner(**k):
         with cerrojo: trabajos[id_].update(k)
     try:
-        with gpu:
+        with oido:
             if voz is None:
                 from faster_whisper import WhisperModel
                 voz = WhisperModel(VOZ, device="cpu", compute_type="int8", cpu_threads=max(4, (os.cpu_count() or 8) // 2))
-            seg, info = voz.transcribe(ruta, vad_filter=True, beam_size=3, condition_on_previous_text=False)
+            seg, info = voz.transcribe(leer_audio(ruta), vad_filter=True, beam_size=3, condition_on_previous_text=False)
             partes, fin = [], 0.0
             for s in seg:
                 # Un silencio largo suele separar ideas: punto y aparte.
@@ -239,9 +254,27 @@ class Peticion(BaseHTTPRequestHandler):
         self.atender(f)
 
 
+def publicar():
+    """Publica el puerto en la red privada de Tailscale mientras el servidor esté abierto. Nunca en internet."""
+    exe = shutil.which("tailscale") or r"C:\Program Files\Tailscale\tailscale.exe"
+    try:
+        d = json.loads(subprocess.run([exe, "status", "--json"], capture_output=True, timeout=15).stdout)
+        if d.get("BackendState") != "Running": return None, "Tailscale no está conectado: ábrelo e inicia sesión."
+        p = subprocess.Popen([exe, "serve", f"--http={PUERTO}", f"127.0.0.1:{PUERTO}"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        time.sleep(3)
+        if p.poll() is not None: return None, "Tailscale no ha podido publicar la IA: " + p.stderr.read().decode(errors="replace").strip()[:300]
+        return p, d["Self"]["DNSName"].rstrip(".")
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError): return None, "No encuentro Tailscale en este PC."
+
+
 if __name__ == "__main__":
     Peticion.codigo = codigo_acceso()
     s = ThreadingHTTPServer(("127.0.0.1", PUERTO), Peticion)
-    print(f"IA de Scribo en marcha con {MODELO}.\nCódigo para el iPad: {Peticion.codigo}\nDeja esta ventana abierta mientras la uses.", flush=True)
+    tunel, donde = publicar()
+    print(f"\n  IA de Scribo ({MODELO})\n")
+    if tunel: print(f"  Dirección del PC:  {donde}\n  Código:            {Peticion.codigo}\n\n  Escríbelos en el iPad: Scribo > Ajustes > IA en tu PC.\n  Deja esta ventana abierta mientras la uses. Para apagarla, ciérrala.", flush=True)
+    else: print("  ATENCIÓN: el iPad no podrá conectar.\n  " + donde, flush=True)
     try: s.serve_forever()
-    except KeyboardInterrupt: sys.exit(0)
+    except KeyboardInterrupt: pass
+    finally:
+        if tunel: tunel.terminate()
