@@ -9,7 +9,7 @@ final class Assistant: ObservableObject {
     enum Job: String, CaseIterable, Identifiable {
         case explicar, pista, revisar, resolver, resumir, preguntar, definir, traducir, corregir, formula, codigo, cronologia, mapa
         // Con pantalla propia en Estudiar.
-        case asignatura, tarjetas, examen, calificar, resumen, formato, ejercicio, comprobar
+        case asignatura, tarjetas, examen, calificar, resumen, formato, ejercicio, comprobar, temario
         case ayudaPista = "ayuda_pista", ayudaPaso = "ayuda_paso", ayudaIdea = "ayuda_idea"
         var id: String { rawValue }
         var name: String {
@@ -23,7 +23,7 @@ final class Assistant: ObservableObject {
             case .examen: return "Preparar examen"
             case .calificar: return "Corregir examen"
             case .resumen: return "Resumen de asignatura"
-            case .formato, .ejercicio, .comprobar: return "Preparar examen"
+            case .formato, .ejercicio, .comprobar, .temario: return "Preparar examen"
             case .ayudaPista, .ayudaPaso, .ayudaIdea: return "Ayuda del examen"
             case .resumir: return "Resumir"
             case .preguntar: return "Preguntar"
@@ -46,7 +46,7 @@ final class Assistant: ObservableObject {
             case .tarjetas: return "rectangle.on.rectangle.angled"
             case .examen, .calificar: return "checklist"
             case .resumen: return "doc.text"
-            case .formato, .ejercicio, .comprobar: return "checklist"
+            case .formato, .ejercicio, .comprobar, .temario: return "checklist"
             case .ayudaPista, .ayudaPaso, .ayudaIdea: return "lifepreserver"
             case .resumir: return "text.append"
             case .preguntar: return "bubble.left.and.text.bubble.right"
@@ -69,7 +69,7 @@ final class Assistant: ObservableObject {
         var pregunta: String?, respuesta: String?, pagina: Int?
         var enunciado: String?, solucion: String?, tema: String?, puntos: Double?
         var nota: Double?, comentario: String?
-        var titulo: String?, tipo: String?, apartados: Int?, descripcion: String?, temas: String?, minutos: Int?, valido: Bool?
+        var titulo: String?, tipo: String?, apartados: Int?, descripcion: String?, temas: String?, minutos: Int?, valido: Bool?, contenido: String?
     }
     struct Progress: Decodable { var estado: String; var progreso: Double?; var texto: String?; var error: String?; var respuesta: Answer? }
 

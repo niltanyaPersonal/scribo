@@ -157,6 +157,11 @@ class Pruebas(unittest.TestCase):
         self.assertFalse(s.ordenar("comprobar", '{"valido":false,"solucion":"x"}')[0]["valido"])
         self.assertRaises(s.Fallo, s.ordenar, "ejercicio", '{"contexto":"x","lista":[]}')
 
+    def test_temario_vacio_es_valido(self):
+        self.assertEqual(s.ordenar("temario", '{"lista":[]}'), [])
+        self.assertEqual(s.ordenar("temario", '{"lista":[{"tema":"a","contenido":"b","pagina":3},{"tema":"x"}]}'), [{"tema": "a", "contenido": "b", "pagina": 3}])
+        self.assertRaises(s.Fallo, s.ordenar, "temario", '{"lista":[{"tema":"a"')
+
     def test_formato_descarta_lo_incompleto(self):
         f = s.ordenar("formato", '{"minutos":90,"lista":[{"titulo":"1","descripcion":"d","puntos":25,"apartados":4,"tipo":"x"},{"titulo":""},{"titulo":"2","descripcion":"d","puntos":"no"}]}')
         self.assertEqual([(x["titulo"], x["puntos"], x["apartados"], x["minutos"]) for x in f], [("1", 25, 4, 90), ("2", 0, 0, 90)])

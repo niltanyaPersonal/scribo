@@ -325,6 +325,8 @@ struct ExamForm: View {
                         exam.docs = chosen.sorted { $0.uuidString < $1.uuidString }
                         exam.models = exam.docs.filter { library.documents[$0].map(isModel) ?? false }
                         study.update { d in if let i = d.exams.firstIndex(where: { $0.id == exam.id }) { d.exams[i] = exam } else { d.exams.append(exam) } }
+                        // Se adelanta la lectura para que el primer simulacro tarde menos.
+                        if Assistant.shared.isConfigured { let docs = exam.docs; Task { _ = try? await SubjectReader.shared.read(docs) } }
                         dismiss()
                     }
                     .disabled(exam.title.trimmingCharacters(in: .whitespaces).isEmpty || chosen.isEmpty)
@@ -351,6 +353,8 @@ struct ExamDetail: View {
     @State private var count = 5
     @State private var editing: Exam?
     @State private var made = false
+    @ObservedObject private var reader = SubjectReader.shared
+    @State private var state: SubjectReader.State?
 
     var body: some View {
         if let e = study.exam(id) {
@@ -361,7 +365,12 @@ struct ExamDetail: View {
                     Button("Cambiar") { editing = e }
                 }
                 if let w = study.working[id] {
-                    Section { HStack { ProgressView(); Text(w) } } footer: { Text("Puedes salir de aquí y seguir con otra cosa.") }
+                    Section {
+                        if let p = reader.progress {
+                            ProgressView(value: Double(p.done), total: Double(p.total)) { Text("Leyendo la asignatura entera: parte \(p.done + 1) de \(p.total)") } currentValueLabel: { Text(p.title) }
+                            Button("Parar", role: .destructive) { reader.stop() }
+                        } else { HStack { ProgressView(); Text(w) } }
+                    } footer: { Text("Puedes salir de aquí y usar otros cuadernos, pero no cierres Scribo.") }
                 } else if e.isRunning {
                     Section {
                         Button("Seguir con el examen", systemImage: "pencil.line") { open(e) }.font(.headline)
@@ -387,6 +396,7 @@ struct ExamDetail: View {
             }
             .navigationTitle(e.title).navigationBarTitleDisplayMode(.inline)
             .sheet(item: $editing) { ExamForm(exam: $0) }
+            .task(id: "\(e.docs.hashValue) \(reader.revision)") { state = await SubjectReader.state(e.docs) }
         } else { ContentUnavailableView("Este examen ya no existe", systemImage: "checklist") }
     }
 
@@ -402,10 +412,15 @@ struct ExamDetail: View {
                     }
                 }
                 if format == nil { Stepper("\(count) preguntas", value: $count, in: 2...10) }
-                else if e.layoutOf == format, let l = e.layout { Text("\(l.count == 1 ? "1 ejercicio" : "\(l.count) ejercicios"): " + zip(l, ExamPart.points(l)).map { "\($0.type) (\(Expression.format($1)) p.)" }.joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary) }
+                if let s = state {
+                    let covered = e.covered?.count ?? 0
+                    Label(s.complete ? "Leído entero: \(s.pages) páginas, \(s.topics) temas" + (covered > 0 ? ". Ya te he preguntado \(covered)" : "") : "Antes leerá los \(e.docs.count == 1 ? "documentos" : "\(e.docs.count) documentos") enteros: unos \(max(1, (s.total - s.read) / 3)) minutos, solo esta vez", systemImage: s.complete ? "checkmark.circle" : "book").font(.footnote).foregroundStyle(.secondary)
+                    if s.silent > 0 { Text("\(s.silent == 1 ? "1 página no tiene" : "\(s.silent) páginas no tienen") texto que leer: portadas, dibujos o páginas en blanco.").font(.footnote).foregroundStyle(.secondary) }
+                }
+                if format != nil, e.layoutOf == format, let l = e.layout { Text("\(l.count == 1 ? "1 ejercicio" : "\(l.count) ejercicios"): " + zip(l, ExamPart.points(l)).map { "\($0.type) (\(Expression.format($1)) p.)" }.joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary) }
                 Button(e.questions.isEmpty ? "Preparar simulacro" : "Preparar otro simulacro", systemImage: "sparkles") { study.prepare(id, topics: topics.trimmingCharacters(in: .whitespacesAndNewlines), count: count) }
             } else { Text("Para preparar y corregir simulacros, activa la IA en Ajustes → IA en tu PC.").foregroundStyle(.secondary) }
-        } header: { Text("Simulacro") } footer: { Text(e.questions.isEmpty ? "La IA estudia el formato del examen o la PEC que elijas y redacta uno nuevo igual, con el contenido de tus recursos. Cuenta con uno o dos minutos por ejercicio." : "Sustituye las preguntas y notas del anterior. Su cuaderno se conserva.") }
+        } header: { Text("Simulacro") } footer: { Text(e.questions.isEmpty ? "La IA lee todos los documentos, estudia el formato de la PEC que elijas y redacta un examen igual que reparte los ejercicios por toda la asignatura. Cuenta con uno o dos minutos por ejercicio." : "Sustituye las preguntas y notas del anterior. Su cuaderno se conserva.") }
     }
 
     @ViewBuilder private func results(_ e: Exam) -> some View {
@@ -507,13 +522,21 @@ struct AskView: View {
             let docs = chosen.isEmpty ? library.documents.values.filter { $0.trashedAt == nil }.map(\.id) : Array(chosen)
             let all = await StudyModel.sources(docs)
             let byRef = Dictionary(all.map { ($0.page, $0) }, uniquingKeysWith: { a, _ in a })
-            let ranked = await Task.detached { SubjectSearch.rank(q, in: all.map { .init(ref: $0.page, text: $0.text) }) }.value
+            let store = library.store
+            // Los temas que sacó la IA al leer la asignatura ayudan a encontrar páginas que lo dicen con otras palabras.
+            let (ranked, outline) = await Task.detached { () -> ([SubjectSearch.Result], String) in
+                let topics = docs.flatMap { store.loadOutline($0).parts.values.joined() }, byPage = Dictionary(grouping: topics, by: \.page)
+                let refs = topics.map { _ in PageRef(doc: UUID(), page: UUID()) }, position = Dictionary(uniqueKeysWithValues: refs.enumerated().map { ($1, $0) })
+                let related = SubjectSearch.rank(q, in: zip(topics, refs).map { .init(ref: $1, text: $0.name + " " + $0.content) }, limit: 20).compactMap { position[$0.ref] }
+                return (SubjectSearch.rank(q, in: all.map { p in .init(ref: p.page, text: ([p.text] + (byPage[p.page.page] ?? []).map { $0.name + " " + $0.content }).joined(separator: " ")) }),
+                        related.map { "- \(topics[$0].name): \(topics[$0].content)" }.joined(separator: "\n"))
+            }.value
             guard !Task.isCancelled else { return }
             words = SubjectSearch.terms(q)
             hits = ranked.compactMap { byRef[$0.ref] }
             guard ai.isConfigured, !hits.isEmpty else { return }
             do {
-                let a = try await ai.ask(.asignatura, text: StudyModel.prompt(hits, limit: 18_000), question: q, language: UserDefaults.standard.string(forKey: "ia.language") ?? "es")
+                let a = try await ai.ask(.asignatura, text: StudyModel.prompt(hits, limit: 16_000) + (outline.isEmpty ? "" : "\n\nOtros puntos de la asignatura, sin número de página:\n" + outline.prefix(4_000)), question: q, language: UserDefaults.standard.string(forKey: "ia.language") ?? "es")
                 if !Task.isCancelled { answer = a.texto }
             } catch is CancellationError {} catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }

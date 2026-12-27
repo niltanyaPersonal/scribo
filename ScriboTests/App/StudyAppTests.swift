@@ -278,6 +278,25 @@ final class StudyAppTests: XCTestCase {
         let pages = q.compactMap { x in d.pages.firstIndex { $0.id == x.source?.page } }
         XCTAssertGreaterThan((pages.max() ?? 0) - (pages.min() ?? 0), 15, "Las preguntas salen todas de la misma zona: \(pages)")
 
+        // Lo ha leído todo: ninguna página se queda sin mirar, y no se vuelve a leer lo que no cambia.
+        let read = try await SubjectReader.shared.read([id])
+        XCTAssertEqual(Set(read.topics.map(\.topic.page)), Set(d.pages.map(\.id)))
+        XCTAssertEqual(read.unread, 0)
+        let state = await SubjectReader.state([id])
+        XCTAssertTrue(state.complete)
+        XCTAssertEqual(state.pages, 40)
+        XCTAssertEqual(study.exam(e.id)?.covered?.count, 10)
+        let before = library.store.loadOutline(id)
+        index[d.pages[39].id].typed += " y algo nuevo"
+        try library.store.saveIndex(index, doc: id)
+        let changed = await SubjectReader.state([id])
+        XCTAssertEqual(changed.total - changed.read, 1, "Un cambio en una página obliga a leer de nuevo más de una parte")
+        Assistant.shared.code = "mal"
+        do { _ = try await SubjectReader.shared.read([id]); XCTFail("Dice que lo ha leído sin haber podido") } catch { XCTAssertEqual(error.localizedDescription, "El código no es correcto.") }
+        XCTAssertEqual(library.store.loadOutline(id), before)
+        try await server()
+        show(NavigationStack { ExamDetail(id: e.id) {} }); await wait(1.5); shot("examen-leido")
+
         Summaries.shared.start([id])
         let summarized = await until(60) { Summaries.shared.status == nil }
         XCTAssertTrue(summarized)

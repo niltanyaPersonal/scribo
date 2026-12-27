@@ -1,5 +1,5 @@
 """Imita a Ollama con respuestas fijas, para probar la app y el servidor sin descargar ningún modelo."""
-import json
+import json, re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 EXAMEN = {"lista": [{"enunciado": f"Pregunta {i}: deriva x^{i}", "solucion": f"{i}x", "tema": f"Tema {i}", "puntos": 1, "pagina": i} for i in (1, 2)]}
@@ -25,6 +25,7 @@ class Falsa(BaseHTTPRequestHandler):
                                                    "lista": [{"pregunta": f"a) Pregunta {i}", "puntos": 1, "solucion": "mal"} for i in range(campos["lista"]["minItems"])], "tema": "Costes", "pagina": 1})
         elif "valido" in campos: t = json.dumps({"valido": True, "solucion": "a) 2x b) Crece."})
         elif "se ha quedado encallado" in p["messages"][0]["content"]: t = "Con foto: mira el exponente." if p["messages"][1].get("images") else "Sin foto: empieza por derivar."
+        elif "contenido" in dentro: t = json.dumps({"lista": [{"tema": f"Tema de la página {n}", "contenido": "Lo que hay que saber.", "pagina": int(n)} for n in re.findall(r"^\[(\d+)\]$", p["messages"][1]["content"], re.M)]})
         elif "enunciado" in dentro: t = json.dumps(EXAMEN)
         elif "pregunta" in dentro: t = json.dumps(TARJETAS)
         elif "apuntes de estudio completos" in p["messages"][0]["content"]: t = "# Límites\n- **Límite**: valor al que se acerca la función.\n# Derivadas\n" + "- Una idea importante que ocupa una línea del resumen.\n" * 90

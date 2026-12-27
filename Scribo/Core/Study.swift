@@ -133,6 +133,8 @@ struct Exam: Codable, Equatable, Identifiable {
     /// Formato ya analizado, y de qué documento es.
     var layout: [ExamPart]?
     var layoutOf: UUID?
+    /// Temas que ya han salido en algún simulacro: los siguientes avanzan por el resto.
+    var covered: [String]?
 
     /// Cuadernos que sirven de modelo. Si todos parecen PEC, no hay teoría de la que preguntar: entonces cuentan como temario.
     func practice(title: (UUID) -> String?) -> [UUID] {

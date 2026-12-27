@@ -56,6 +56,9 @@ TAREAS = {
     "ayuda_pista": AYUDA + "Da solo una pista: una pregunta o una observación que le haga ver por dónde seguir. No des el paso ni ningún resultado.",
     "ayuda_paso": AYUDA + "Explícale únicamente el siguiente paso que le falta y por qué se hace así, sin darle el resultado de ese paso. No sigas más allá ni des el resultado final.",
     "ayuda_idea": AYUDA + "Recuérdale la teoría que necesita para esta pregunta, con un ejemplo pequeño de datos distintos. No digas nada sobre los datos ni los resultados del ejercicio: que los saque él.",
+    "temario": PAGINAS + "Lee esta parte de una asignatura universitaria y apunta en {idioma} todo lo que se podría preguntar en un examen, sin saltarte nada: una entrada por cada concepto, método, resultado o tipo de ejercicio. "
+               "En «tema», su nombre en 2 a 8 palabras; en «contenido», una o dos frases con lo que hay que saber (definición, fórmula, pasos o qué se pide); en «pagina», el número del trozo donde se explica. "
+               "Ignora índices, créditos, bibliografía, cabeceras y normas de entrega. Si no hay nada de la materia, devuelve la lista vacía. Escribe las fórmulas en texto normal con símbolos Unicode, sin LaTeX. ",
     "calificar": "Corrige en {idioma} la respuesta de un estudiante a una pregunta de examen. En las fotos está su respuesta manuscrita, en orden. Si pone que no hay fotos, está en blanco. Comprueba tú los cálculos: la solución de referencia puede contener errores y hay otros caminos válidos. "
                  "Pon en «nota» de 0 a 10: 0 si está en blanco, y valora el planteamiento aunque el resultado falle. Si hay apartados, la nota sale de lo que vale cada uno. En «comentario», di qué está bien, el primer error y qué repasar: en 1 a 3 frases o, si hay apartados, una línea corta para cada uno. Sin LaTeX. ",
     "explicar": PROSA + "Explica lo que aparece como un buen profesor: la idea, por qué funciona y un ejemplo corto.",
@@ -82,6 +85,7 @@ FORMATOS = {"tarjetas": _lista({"pregunta": _t, "respuesta": _t, "pagina": {"typ
             "examen": _lista({"enunciado": _t, "solucion": _t, "tema": _t, "puntos": _n, "pagina": {"type": "integer"}}),
             "ejercicio": {"type": "object", "properties": {"contexto": _t, **_lista({"pregunta": _t, "puntos": _n, "solucion": _t})["properties"], "tema": _t, "pagina": {"type": "integer"}}, "required": ["contexto", "lista", "tema", "pagina"]},
             "comprobar": {"type": "object", "properties": {"valido": {"type": "boolean"}, "solucion": _t}, "required": ["valido", "solucion"]},
+            "temario": _lista({"tema": _t, "contenido": _t, "pagina": {"type": "integer"}}),
             "formato": {"type": "object", "properties": {"minutos": {"type": "integer"}, **_lista({"titulo": _t, "tipo": _t, "puntos": _n, "apartados": {"type": "integer"}, "descripcion": _t, "temas": _t})["properties"]}, "required": ["minutos", "lista"]},
             "calificar": {"type": "object", "properties": {"nota": _n, "comentario": _t}, "required": ["nota", "comentario"]}}
 # Pensar antes de contestar tarda más y solo compensa donde hay cálculos.
@@ -92,7 +96,7 @@ SIMBOLOS = {"\\rightarrow": "→", "\\implies": "⇒", "\\div": "÷", "\\alpha":
             "\\ge": "≥", "\\le": "≤", "\\ne": "≠", "\\ll": "≪", "\\gg": "≫", "\\in": "∈", "\\notin": "∉", "\\subseteq": "⊆", "\\subset": "⊂", "\\cup": "∪", "\\cap": "∩", "\\emptyset": "∅", "\\setminus": "∖", "\\forall": "∀", "\\exists": "∃", "\\neg": "¬",
             "\\land": "∧", "\\lor": "∨", "\\mid": "|", "\\equiv": "≡", "\\sim": "∼", "\\partial": "∂", "\\nabla": "∇", "\\prod": "∏", "\\ldots": "…", "\\dots": "…", "\\cdots": "⋯", "\\leftrightarrow": "↔", "\\Leftrightarrow": "⇔", "\\gamma": "γ", "\\delta": "δ", "\\epsilon": "ε", "\\varepsilon": "ε", "\\mu": "μ",
             "\\rho": "ρ", "\\sigma": "σ", "\\tau": "τ", "\\phi": "φ", "\\varphi": "φ", "\\omega": "ω", "\\Omega": "Ω", "\\Theta": "Θ", "\\Sigma": "Σ", "\\chi": "χ", "\\psi": "ψ", "\\eta": "η", "\\kappa": "κ", "\\xi": "ξ", "\\Gamma": "Γ", "\\Lambda": "Λ", "\\Phi": "Φ", "\\Pi": "Π", "\\oplus": "⊕", "\\perp": "⊥"}
-EXACTAS = {"traducir", "corregir", "transcribir", "formula", "codigo", "cronologia", "mapa", "formato"}
+EXACTAS = {"traducir", "corregir", "transcribir", "formula", "codigo", "cronologia", "mapa", "formato", "temario"}
 
 # La transcripción va por procesador: no hace esperar a las preguntas.
 gpu, oido = threading.Lock(), threading.Lock()
@@ -168,6 +172,11 @@ def ordenar(tarea, t, valor=0):
                   for x in d.get("lista") or [] if isinstance(x, dict) and all(isinstance(x.get(k), str) and x[k].strip() for k in ("titulo", "descripcion"))]
         if not salida: raise Fallo(502, "No encuentro las preguntas en ese documento.")
         return salida[:20]
+    if tarea == "temario":
+        # Una portada o un índice no tiene temas: la lista vacía es una respuesta válida.
+        if not isinstance(d.get("lista"), list): raise Fallo(502, "La IA ha dado una respuesta que no se entiende.")
+        return [{"tema": sin_latex(x["tema"]).strip()[:120], "contenido": sin_latex(x["contenido"]).strip()[:500], "pagina": x["pagina"] if isinstance(x.get("pagina"), int) else 0}
+                for x in d["lista"] if isinstance(x, dict) and all(isinstance(x.get(k), str) and x[k].strip() for k in ("tema", "contenido"))]
     if tarea == "ejercicio":
         partes = [x for x in d.get("lista") or [] if isinstance(x, dict) and all(isinstance(x.get(k), str) and x[k].strip() for k in ("pregunta", "solucion"))]
         if not partes: raise Fallo(502, "La IA no ha terminado el ejercicio.")
@@ -228,7 +237,7 @@ def preguntar(p, cancelado=lambda: False):
     cuerpo = {"model": p.get("_modelo") or MODELO, "stream": True, "keep_alive": "10m",
               "think": tarea in PIENSA,
               "messages": [{"role": "system", "content": sistema}, mensaje],
-              "options": {"num_ctx": 12288, "num_predict": 6000 if tarea in PIENSA else 3500 if tarea == "tarjetas" else 2500, "temperature": 0.1 if tarea in EXACTAS else 0.4}}
+              "options": {"num_ctx": 12288, "num_predict": 6000 if tarea in PIENSA else 3500 if tarea in ("tarjetas", "temario") else 2500, "temperature": 0.1 if tarea in EXACTAS else 0.4}}
     if tarea in FORMATOS: cuerpo["format"] = FORMATOS[tarea]
     if tarea == "ejercicio":
         n = max(1, numero("apartados", 12))

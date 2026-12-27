@@ -27,7 +27,7 @@ final class Summaries: ObservableObject {
     func stop() { task?.cancel(); status = status == nil ? nil : "Parando…" }
 
     private func one(_ id: UUID, _ label: String) async throws -> UUID {
-        let library = LibraryModel.shared, s = await StudyModel.sources([id])
+        let library = LibraryModel.shared, s = await StudyModel.sources([id]).flatMap { x in StudyText.pieces(x.text, limit: 12_000).map { t in var y = x; y.text = t; return y } }
         guard let original = library.documents[id], !s.isEmpty else { throw Assistant.Failure(errorDescription: "no tiene texto que leer todavía.") }
         let parts = StudyText.chunks(s.map(\.text.count), limit: 13_000), language = UserDefaults.standard.string(forKey: "ia.language") ?? "es"
         var sections: [(title: String, body: String)] = []

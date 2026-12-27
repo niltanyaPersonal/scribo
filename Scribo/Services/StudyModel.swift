@@ -180,52 +180,41 @@ extension StudyModel {
     /// Redacta las preguntas a partir de los apuntes. Tarda un par de minutos y no bloquea la app.
     func prepare(_ id: UUID, topics: String, count: Int) {
         guard let e = exam(id), working[id] == nil else { return }
-        working[id] = "Preparando el simulacro…"
+        working[id] = "Leyendo la asignatura entera…"
         failures[id] = nil
         Task {
-            defer { working[id] = nil }
+            Awake.hold()
+            defer { working[id] = nil; Awake.release() }
             do {
-                var s = await Self.sources(e.theory { LibraryModel.shared.documents[$0]?.title })
-                if !topics.isEmpty {
-                    let entries = s.map { SubjectSearch.Entry(ref: $0.page, text: $0.text) }
-                    let best = SubjectSearch.rank(topics, in: entries, limit: 25).map(\.ref)
-                    guard !best.isEmpty else { throw Assistant.Failure(errorDescription: "No encuentro esos temas en los cuadernos elegidos.") }
-                    s = s.filter { best.contains($0.page) }
-                }
+                let titles: (UUID) -> String? = { LibraryModel.shared.documents[$0]?.title }
+                let theory = e.theory(title: titles), practice = e.practice(title: titles)
+                // Primero se lee la asignatura entera, PEC incluidas. Solo cuesta la primera vez.
+                let all = try await SubjectReader.shared.read(theory + practice)
+                let s = await Self.sources(theory), models = await Self.sources(practice)
                 guard !s.isEmpty else { throw Assistant.Failure(errorDescription: "Esos cuadernos no tienen texto reconocido todavía.") }
-                let models = await Self.sources(Array(e.practice { LibraryModel.shared.documents[$0]?.title }))
-                if let f = e.formatDoc(title: { LibraryModel.shared.documents[$0]?.title }) {
-                    try await prepareLike(f, exam: e, theory: s, models: models, topics: topics)
-                    return
+                var syllabus = all.topics.filter { theory.contains($0.doc) }
+                if !topics.isEmpty {
+                    let refs = syllabus.map { PageRef(doc: $0.doc, page: $0.topic.page) }
+                    let best = Set(SubjectSearch.rank(topics, in: zip(syllabus, refs).map { .init(ref: $1, text: $0.text) }, limit: 40).map(\.ref))
+                    syllabus = zip(syllabus, refs).filter { best.contains($1) }.map(\.0)
+                    guard !syllabus.isEmpty else { throw Assistant.Failure(errorDescription: "No encuentro esos temas en los cuadernos elegidos.") }
                 }
-                var q: [ExamQuestion] = []
-                // A la IA no le cabe una asignatura entera: cada par de preguntas sale de dos zonas distintas del temario.
-                let groups = Self.examGroups(s, count: count)
-                for (n, g) in groups.enumerated() {
-                    if groups.count > 1 { working[id] = "Preparando el simulacro… parte \(n + 1) de \(groups.count)" }
-                    let done = q.map(\.topic).filter { !$0.isEmpty }.joined(separator: ", ")
-                    let ask = [topics.isEmpty ? "" : "Céntrate en: \(topics).", done.isEmpty ? "" : "Ya hay preguntas sobre: \(done). Elige otra cosa."].filter { !$0.isEmpty }.joined(separator: " ")
-                    let a = try await Assistant.shared.ask(.examen, text: Self.prompt(g.sources, limit: 11_000), question: ask, language: language, count: g.count, model: await Self.example(models, like: g.sources.map(\.text).joined(separator: " ")))
-                    q += (a.datos ?? []).prefix(g.count).compactMap { x -> ExamQuestion? in
-                        guard let p = x.enunciado, let r = x.solucion else { return nil }
-                        return ExamQuestion(prompt: p, solution: r, topic: x.tema ?? "", points: x.puntos ?? 1, source: Self.at(g.sources, x.pagina)?.page)
-                    }
-                }
-                guard !q.isEmpty else { throw Assistant.Failure(errorDescription: "La IA no ha preparado ninguna pregunta. Prueba otra vez.") }
-                change(id) { $0.renew(q) }
+                let subject = Subject(sources: s, models: models, topics: syllabus, asked: all.topics.filter { practice.contains($0.doc) }, wish: topics)
+                if let f = e.formatDoc(title: titles) { try await prepareLike(f, exam: e, subject) } else { try await prepareFree(e, subject, count: count) }
+                if all.unread > 0 { failures[id] = [failures[id], "La IA no ha podido leer \(all.unread == 1 ? "una parte" : "\(all.unread) partes") de tus documentos; lo intentará otra vez en el próximo simulacro."].compactMap { $0 }.joined(separator: " ") }
+            } catch is CancellationError { failures[id] = "Lectura parada. Lo que ya está leído se conserva: al volver a preparar el simulacro sigue por donde iba."
             } catch { failures[id] = error.localizedDescription }
         }
     }
 
     /// Copia el formato de un examen o una PEC: primero estudia su estructura y luego redacta cada ejercicio con material distinto.
-    private func prepareLike(_ f: UUID, exam e: Exam, theory s: [Source], models: [Source], topics: String) async throws {
-        let id = e.id, original = models.filter { $0.page.doc == f }
+    private func prepareLike(_ f: UUID, exam e: Exam, _ subject: Subject) async throws {
+        let id = e.id, original = subject.models.filter { $0.page.doc == f }
         var layout = e.layoutOf == f ? e.layout ?? [] : [], minutes = 0
         if layout.isEmpty {
             guard !original.isEmpty else { throw Assistant.Failure(errorDescription: "El examen de modelo no tiene texto reconocido todavía.") }
             var lists: [[ExamPart]] = [], lastError: Error?
-            // Cuatro trozos dan para unas 20 páginas de examen.
-            let chunks = StudyText.chunks(original.map(\.text.count), limit: 11_000).prefix(4)
+            let chunks = StudyText.chunks(original.map(\.text.count), limit: 11_000)
             for (n, c) in chunks.enumerated() {
                 working[id] = "Estudiando el formato de «\(original[0].title)»…" + (chunks.count > 1 ? " \(n + 1) de \(chunks.count)" : "")
                 // Una portada o una hoja de respuestas no tiene preguntas: no es un fallo si otras sí.
@@ -244,14 +233,14 @@ extension StudyModel {
             change(id) { $0.layout = found; $0.layoutOf = f; if (10...300).contains(time) { $0.minutes = time } }
         }
         let points = ExamPart.points(layout)
+        let plan = Syllabus.plan(subject.topics, exercises: layout.map { ($0.type + " " + $0.topics + " " + $0.description, max(2, min(4, $0.parts))) }, seen: Set(e.covered ?? []))
         var q: [ExamQuestion] = [], missing: [String] = []
         for (n, p) in layout.enumerated() {
             working[id] = "Redactando el ejercicio \(n + 1) de \(layout.count)…"
-            let about = [topics, p.topics, p.description].joined(separator: " ")
-            let material = await Self.material(s, about: about), sample = await Self.example(original, like: about, limit: 3_000)
+            let about = p.type + " " + p.topics + " " + p.description
+            let material = subject.material(plan[n], limit: 9_000), sample = await Self.example(original, like: about, limit: 2_600) + subject.asked(about: plan[n])
             let format = "Tipo: \(p.type). Apartados: \(p.parts == 0 ? "ninguno" : "\(p.parts)"). Vale \(Expression.format(points[n])) puntos sobre 10" + (p.points > 0 ? "; en el original, \(Expression.format(p.points)): conserva la proporción entre apartados" : "") + ".\n\(p.description)"
-            let done = q.map(\.topic).filter { !$0.isEmpty }.joined(separator: ", ")
-            let ask = [topics.isEmpty ? "" : "Céntrate en: \(topics).", done.isEmpty ? "" : "Ya hay ejercicios sobre: \(done). Elige otra cosa."].filter { !$0.isEmpty }.joined(separator: " ")
+            let ask = subject.request(plan[n], done: q)
             var made: ExamQuestion?, last: Error?
             // Se redacta y después se resuelve a ciegas: así la solución no arrastra los errores de quien lo inventó.
             for attempt in 0..<2 where made == nil {
@@ -274,18 +263,64 @@ extension StudyModel {
                 if q.isEmpty { throw last ?? Assistant.Failure(errorDescription: "La IA no ha preparado ninguna pregunta. Prueba otra vez.") }
             }
         }
-        change(id) { $0.renew(q) }
+        change(id) { $0.renew(q); $0.cover(plan.joined()) }
         if !missing.isEmpty { failures[id] = "No se ha podido redactar el ejercicio \(missing.joined(separator: ", ")) del original. El resto está listo; puedes preparar otro simulacro." }
     }
 
-    /// Páginas del temario que tratan de algo. Se varía entre las mejores para que dos simulacros no salgan iguales.
-    private static func material(_ s: [Source], about: String) async -> [Source] {
-        await Task.detached {
-            let best = SubjectSearch.rank(about, in: s.map { .init(ref: $0.page, text: $0.text) }, limit: 10).map(\.ref).shuffled().prefix(6)
-            if !best.isEmpty { return s.filter { best.contains($0.page) } }
-            let lengths = s.map(\.text.count)
-            return Array(s[StudyText.window(lengths, in: s.indices, limit: 9_000, at: .random(in: 0...1))])
-        }.value
+    /// Preguntas sin copiar ningún formato: cada una sobre temas de una zona distinta de la asignatura.
+    private func prepareFree(_ e: Exam, _ subject: Subject, count: Int) async throws {
+        let id = e.id
+        var q: [ExamQuestion] = []
+        // Si todo cabe de una vez, la IA lo tiene entero delante.
+        let small = subject.sources.reduce(0) { $0 + $1.text.count } <= 11_000 || subject.topics.isEmpty
+        let plan = small ? [] : Syllabus.plan(subject.topics, exercises: (0..<count).map { _ in ("", 2) }, seen: Set(e.covered ?? []))
+        let groups: [(sources: [Source], count: Int, topics: [Syllabus.Entry])] = small ? Self.examGroups(subject.sources, count: count).map { ($0.sources, $0.count, []) }
+            : stride(from: 0, to: count, by: 2).map { i in
+                let t = Array(plan[i..<min(i + 2, count)].joined())
+                return (subject.material(t, limit: 11_000), min(2, count - i), t)
+            }
+        for (n, g) in groups.enumerated() {
+            working[id] = "Redactando las preguntas…" + (groups.count > 1 ? " \(n + 1) de \(groups.count)" : "")
+            let like = g.topics.isEmpty ? g.sources.map(\.text).joined(separator: " ") : g.topics.map(\.text).joined(separator: " ")
+            let a = try await Assistant.shared.ask(.examen, text: Self.prompt(g.sources, limit: 11_000), question: subject.request(g.topics, done: q), language: language, count: g.count, model: await Self.example(subject.models, like: like) )
+            q += (a.datos ?? []).prefix(g.count).compactMap { x -> ExamQuestion? in
+                guard let p = x.enunciado, let r = x.solucion else { return nil }
+                return ExamQuestion(prompt: p, solution: r, topic: x.tema ?? "", points: x.puntos ?? 1, source: Self.at(g.sources, x.pagina)?.page)
+            }
+        }
+        guard !q.isEmpty else { throw Assistant.Failure(errorDescription: "La IA no ha preparado ninguna pregunta. Prueba otra vez.") }
+        change(id) { $0.renew(q); $0.cover(plan.joined()) }
+    }
+
+    /// Una asignatura ya leída: su texto, sus PEC y los temas de cada cosa.
+    struct Subject {
+        var sources: [Source], models: [Source], topics: [Syllabus.Entry], asked: [Syllabus.Entry], wish: String
+
+        /// Las páginas donde se explican unos temas y las siguientes, por si la explicación continúa.
+        func material(_ t: [Syllabus.Entry], limit: Int) -> [Source] {
+            if sources.reduce(0, { $0 + $1.text.count }) <= limit { return sources }
+            let main = Set(t.map(\.topic.page))
+            guard !main.isEmpty else { let l = sources.map(\.text.count); return Array(sources[StudyText.window(l, in: sources.indices, limit: limit, at: .random(in: 0...1))]) }
+            var chosen = main, size = sources.filter { main.contains($0.page.page) }.reduce(0) { $0 + $1.text.count }
+            for (a, b) in zip(sources, sources.dropFirst()) where main.contains(a.page.page) && !chosen.contains(b.page.page) && a.page.doc == b.page.doc && size + b.text.count <= limit {
+                chosen.insert(b.page.page)
+                size += b.text.count
+            }
+            return sources.filter { chosen.contains($0.page.page) }
+        }
+
+        func request(_ t: [Syllabus.Entry], done: [ExamQuestion]) -> String {
+            let d = done.map(\.topic).filter { !$0.isEmpty }.joined(separator: ", ")
+            return [t.isEmpty ? "" : "Tiene que evaluar estos temas, aunque el formato original tratara de otros:\n" + t.map { "- " + $0.text.prefix(300) }.joined(separator: "\n"),
+                    wish.isEmpty ? "" : "Céntrate en: \(wish).", d.isEmpty ? "" : "Ya hay ejercicios sobre: \(d). Elige otra cosa."].filter { !$0.isEmpty }.joined(separator: "\n")
+        }
+
+        /// Qué se ha pedido en las PEC sobre esos temas.
+        func asked(about t: [Syllabus.Entry]) -> String {
+            let refs = asked.map { _ in PageRef(doc: UUID(), page: UUID()) }
+            let best = SubjectSearch.rank(t.map(\.text).joined(separator: " "), in: zip(asked, refs).map { .init(ref: $1, text: $0.text) }, limit: 4).compactMap { r in refs.firstIndex(of: r.ref) }
+            return best.isEmpty ? "" : "\n\nEn las PEC de la asignatura se ha pedido:\n" + best.map { "- " + asked[$0].text.prefix(250) }.joined(separator: "\n")
+        }
     }
 
     /// Zonas del temario para cada grupo de preguntas. Si todo cabe de una vez, hay un solo grupo.
@@ -433,6 +468,7 @@ extension StudyModel {
 extension Exam {
     /// Preguntas nuevas: el simulacro anterior deja de contar, pero su cuaderno sigue en la biblioteca.
     mutating func renew(_ q: [ExamQuestion]) { questions = q; started = nil; finished = nil; paused = nil; notebook = nil }
+    mutating func cover(_ t: some Sequence<Syllabus.Entry>) { covered = Array(Set(covered ?? []).union(t.map(\.key))).sorted() }
 }
 
 extension UIImage {
