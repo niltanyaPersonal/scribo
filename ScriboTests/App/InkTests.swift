@@ -71,8 +71,13 @@ final class InkTests: XCTestCase {
         let url = URL(fileURLWithPath: "/tmp/scribo-shots/voz.caf")
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: url)
+        try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+        try? AVAudioSession.sharedInstance().setActive(true)
         let r = try AVAudioRecorder(url: url, settings: Recorder.format)
-        XCTAssertTrue(r.prepareToRecord(), "El iPad no admite el formato de grabación")
+        let ready = r.prepareToRecord(), audio = AVAudioSession.sharedInstance()
+        print("DIAG micrófono: disponible=\(audio.isInputAvailable) entradas=\(audio.currentRoute.inputs.count) permiso=\(AVAudioApplication.shared.recordPermission.rawValue) preparado=\(ready)")
+        // Sin micrófono o sin permiso, que falle no dice nada del formato.
+        if audio.isInputAvailable, AVAudioApplication.shared.recordPermission == .granted { XCTAssertTrue(ready, "El iPad no admite el formato de grabación") }
         r.stop()
         try? FileManager.default.removeItem(at: url)
         // Voz sintética: el simulador no tiene micrófono fiable.
