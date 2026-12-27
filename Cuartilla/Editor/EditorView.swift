@@ -1,0 +1,301 @@
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Abre la sesión del cuaderno, o explica por qué no puede.
+struct EditorLoader: View {
+    let id: UUID
+    /// `nil` en una ventana propia, que se cierra como cualquier otra.
+    let close: (() -> Void)?
+    @EnvironmentObject private var library: LibraryModel
+    @State private var model: EditorModel?
+    @State private var busy = false
+
+    var body: some View {
+        Group {
+            if let model {
+                EditorView(model: model, session: model.session, close: close)
+            } else if library.documents[id] == nil {
+                ContentUnavailableView("Este cuaderno ya no existe", systemImage: "book.closed")
+            } else if busy {
+                ContentUnavailableView {
+                    Label("Abierto en otra ventana", systemImage: "rectangle.on.rectangle")
+                } description: {
+                    Text("Para proteger tus apuntes, cada cuaderno se edita en una sola ventana.")
+                } actions: { Button("Reintentar", action: load) }
+            }
+        }
+        .toolbar { if model == nil, let close { ToolbarItem(placement: .topBarLeading) { Button("Biblioteca", action: close) } } }
+        .onAppear(perform: load)
+        .onDisappear {
+            model?.controller?.endText()
+            if let s = model?.session { library.close(s) }
+            model = nil
+        }
+    }
+
+    private func load() {
+        guard model == nil else { return }
+        if let s = library.open(id) { model = EditorModel(session: s); busy = false } else { busy = true }
+    }
+}
+
+struct EditorRepresentable: UIViewControllerRepresentable {
+    let model: EditorModel
+    func makeUIViewController(context: Context) -> EditorViewController { EditorViewController(model: model) }
+    func updateUIViewController(_ c: EditorViewController, context: Context) {}
+}
+
+struct EditorView: View {
+    @ObservedObject var model: EditorModel
+    @ObservedObject var session: DocumentSession
+    let close: (() -> Void)?
+    @EnvironmentObject private var library: LibraryModel
+    @EnvironmentObject private var prefs: PreferencesStore
+    @State private var sheet: Sheet?
+    @State private var photo: PhotosPickerItem?
+    @State private var choosingPhoto = false
+    @State private var choosingFile = false
+
+    private enum Sheet: Identifiable {
+        case pages, search, text, stickers, settings, addPage, template
+        case crop(UUID), share(URL)
+        var id: String {
+            switch self {
+            case .pages: return "pages"
+            case .search: return "search"
+            case .text: return "text"
+            case .stickers: return "stickers"
+            case .settings: return "settings"
+            case .addPage: return "add"
+            case .template: return "template"
+            case .crop(let e): return e.uuidString
+            case .share(let u): return u.path
+            }
+        }
+    }
+
+    var body: some View {
+        EditorRepresentable(model: model)
+            .ignoresSafeArea(.container, edges: [.bottom, .horizontal])
+            // El controlador ya gestiona el teclado.
+            .ignoresSafeArea(.keyboard)
+            .overlay(alignment: toolbarAlignment) {
+                if !model.readOnly, !model.chromeHidden { ToolStrip(model: model, insert: insertMenu).padding(10) }
+            }
+            .overlay(alignment: .bottom) { contextBar.padding(.bottom, model.magnifier ? 320 : prefs.value.toolbar == .bottom ? 78 : 14) }
+            .overlay(alignment: prefs.value.leftHanded ? .bottomLeading : .bottomTrailing) { pageBadge }
+            .navigationTitle(session.document.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { topBar }
+            .toolbar(model.chromeHidden ? .hidden : .visible, for: .navigationBar)
+            .statusBarHidden(model.chromeHidden)
+            .background { shortcuts }
+            .sheet(item: $sheet) { sheetContent($0) }
+            .photosPicker(isPresented: $choosingPhoto, selection: $photo, matching: .images)
+            .onChange(of: photo) { _, item in
+                guard let item else { return }
+                photo = nil
+                Task {
+                    guard let d = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: d) else {
+                        model.notice = "No se ha podido leer la foto."
+                        return
+                    }
+                    model.controller?.insertImage(image)
+                }
+            }
+            .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.image, .pdf]) { r in
+                guard case .success(let url) = r else { return }
+                insertFile(url)
+            }
+            .alert("Aviso", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {
+                Button("Entendido", role: .cancel) {}
+            } message: { Text(model.notice ?? "") }
+    }
+
+    private var toolbarAlignment: Alignment {
+        switch prefs.value.toolbar {
+        case .top: return .top
+        case .bottom: return .bottom
+        case .left: return .leading
+        case .right: return .trailing
+        }
+    }
+
+    // MARK: Barra superior
+
+    @ToolbarContentBuilder private var topBar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarLeading) {
+            if let close {
+                Button("Biblioteca", systemImage: "chevron.left") { model.controller?.endText(); close() }
+            }
+            Button("Páginas", systemImage: "square.grid.2x2") { session.flush(); sheet = .pages }
+            Button("Buscar", systemImage: "magnifyingglass") { sheet = .search }
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if session.saveError != nil {
+                Button("Sin guardar", systemImage: "exclamationmark.triangle.fill") { model.notice = session.saveError }.tint(.red)
+            }
+            Button("Deshacer", systemImage: "arrow.uturn.backward") { model.controller?.undo() }.disabled(!session.canUndo || model.readOnly)
+            Button("Rehacer", systemImage: "arrow.uturn.forward") { model.controller?.redo() }.disabled(!session.canRedo || model.readOnly)
+            Button(model.readOnly ? "Editar" : "Solo lectura", systemImage: model.readOnly ? "pencil.slash" : "eye") { model.readOnly.toggle() }
+            Button("Marcador", systemImage: model.currentPage?.bookmarked == true ? "bookmark.fill" : "bookmark") {
+                guard let id = model.currentPage?.id else { return }
+                session.mutate { d in if let i = d.pages.firstIndex(where: { $0.id == id }) { d.pages[i].bookmarked.toggle() } }
+            }
+            Button("Añadir página", systemImage: "doc.badge.plus") { sheet = .addPage }.disabled(model.readOnly)
+            moreMenu
+        }
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Section {
+                Button("Compartir cuaderno en PDF", systemImage: "square.and.arrow.up") { export(session.document.pages) }
+                Button("Compartir esta página en PDF", systemImage: "doc") { export(model.currentPage.map { [$0] } ?? []) }
+                Button("Compartir esta página como imagen", systemImage: "photo") { exportImage() }
+            }
+            Section {
+                Toggle("Ventana ampliada", systemImage: "plus.magnifyingglass", isOn: $model.magnifier).disabled(model.readOnly)
+                Toggle("Regla", systemImage: "ruler", isOn: $model.ruler).disabled(model.readOnly)
+                Button("Ajustar al ancho", systemImage: "arrow.left.and.right") { model.controller?.fitWidth() }
+                Button("Ocultar barras", systemImage: "rectangle.expand.vertical") { model.chromeHidden = true }
+            }
+            Section {
+                Button("Texto reconocido", systemImage: "text.viewfinder") { sheet = .text }
+                Button("Cambiar plantilla", systemImage: "squareshape.split.3x3") { sheet = .template }.disabled(model.readOnly || model.currentPage?.pdf != nil)
+                FlowPicker(flow: Binding(get: { session.document.flow }, set: { f in session.mutate { $0.flow = f }; model.controller?.flowChanged() }))
+            }
+            OpenWindowMenu(current: session.document.id)
+            Button("Ajustes", systemImage: "gearshape") { sheet = .settings }
+        } label: { Label("Más", systemImage: "ellipsis.circle") }
+    }
+
+    private var insertMenu: AnyView {
+        AnyView(Menu {
+            Button("Foto", systemImage: "photo.on.rectangle") { choosingPhoto = true }
+            Button("Archivo (imagen o PDF)", systemImage: "folder") { choosingFile = true }
+            Button("Pegatinas", systemImage: "face.smiling") { sheet = .stickers }
+            Button("Pegar", systemImage: "doc.on.clipboard") { model.controller?.paste() }
+        } label: { Image(systemName: "plus.circle").frame(width: 36, height: 36) }.accessibilityLabel("Insertar"))
+    }
+
+    // MARK: Contexto
+
+    @ViewBuilder private var contextBar: some View {
+        if model.editingText != nil {
+            TextBar(model: model)
+        } else if let s = model.selection {
+            SelectionBar(model: model, info: s, crop: { sheet = .crop($0) })
+        } else if model.chromeHidden {
+            Button("Mostrar barras", systemImage: "rectangle.compress.vertical") { model.chromeHidden = false }
+                .buttonStyle(.bordered).labelStyle(.iconOnly).background(.regularMaterial, in: Capsule())
+        }
+    }
+
+    @ViewBuilder private var pageBadge: some View {
+        if !model.magnifier, !model.chromeHidden {
+            HStack(spacing: 2) {
+                if session.document.flow == .paged {
+                    Button { model.controller?.go(to: model.pageIndex - 1) } label: { Image(systemName: "chevron.left").frame(width: 32, height: 32) }
+                        .disabled(model.pageIndex == 0).accessibilityLabel("Página anterior")
+                }
+                Text("\(model.pageIndex + 1) / \(session.document.pages.count)").font(.footnote.monospacedDigit()).padding(.horizontal, 6)
+                if session.document.flow == .paged {
+                    Button { model.controller?.go(to: model.pageIndex + 1) } label: { Image(systemName: "chevron.right").frame(width: 32, height: 32) }
+                        .disabled(model.pageIndex >= session.document.pages.count - 1).accessibilityLabel("Página siguiente")
+                }
+            }
+            .padding(6).background(.regularMaterial, in: Capsule()).padding(14)
+        }
+    }
+
+    /// Atajos de teclado físico.
+    private var shortcuts: some View {
+        Group {
+            Button("") { model.controller?.undo() }.keyboardShortcut("z")
+            Button("") { model.controller?.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])
+            if model.selection != nil {
+                Button("") { model.controller?.copySelection() }.keyboardShortcut("c")
+                Button("") { model.controller?.copySelection(cut: true) }.keyboardShortcut("x")
+                Button("") { model.controller?.deleteSelection() }.keyboardShortcut(.delete, modifiers: [])
+            }
+            Button("") { model.controller?.paste() }.keyboardShortcut("v")
+        }
+        .disabled(model.readOnly || model.editingText != nil)
+        .opacity(0).accessibilityHidden(true)
+    }
+
+    // MARK: Hojas
+
+    @ViewBuilder private func sheetContent(_ s: Sheet) -> some View {
+        switch s {
+        case .pages: PageManager(session: session, current: model.currentPage?.id) { go($0) }
+        case .search: DocumentSearch(session: session) { go($0) }
+        case .text: if let p = model.currentPage { RecognizedText(session: session, page: p.id) }
+        case .stickers: StickerPicker(model: model)
+        case .settings: SettingsView()
+        case .addPage:
+            AddPageView(session: session, index: model.pageIndex) { i in DispatchQueue.main.async { model.controller?.go(to: i) } }
+        case .template: if let p = model.currentPage { ChangeTemplate(session: session, page: p) }
+        case .crop(let id):
+            if let i = model.controller?.selectedImage, i.element.id == id, let image = session.loader.image(i.content.asset, maxPixel: 2048) {
+                CropView(image: image, crop: i.content.crop) { model.controller?.crop(id, to: $0) }
+            }
+        case .share(let url): ShareSheet(items: [url])
+        }
+    }
+
+    private func go(_ page: UUID) {
+        sheet = nil
+        if let i = session.document.pages.firstIndex(where: { $0.id == page }) { model.controller?.go(to: i, animated: false) }
+    }
+
+    private func export(_ pages: [PageInfo]) {
+        model.controller?.endText()
+        session.flush()
+        let doc = session.document, loader = session.loader
+        Task {
+            if let u = await library.perform("Generando PDF…", { try PDFService.exportPDF(doc, pages: pages, loader: loader) }) { sheet = .share(u) }
+        }
+    }
+
+    private func exportImage() {
+        guard let page = model.currentPage else { return }
+        model.controller?.endText()
+        session.flush()
+        let doc = session.document, loader = session.loader
+        Task {
+            if let u = await library.perform("Generando imagen…", { try PDFService.exportImage(doc, page: page, loader: loader) }) { sheet = .share(u) }
+        }
+    }
+
+    private func insertFile(_ url: URL) {
+        if url.pathExtension.lowercased() == "pdf" {
+            Task { await library.insertPDF(url, into: session, at: model.pageIndex + 1) }
+            return
+        }
+        guard let data = try? url.withAccess({ try Data(contentsOf: $0) }), let image = UIImage(data: data) else {
+            model.notice = "No se ha podido leer la imagen."
+            return
+        }
+        model.controller?.insertImage(image)
+    }
+}
+
+private struct OpenWindowMenu: View {
+    let current: UUID
+    @EnvironmentObject private var library: LibraryModel
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.supportsMultipleWindows) private var supported
+
+    var body: some View {
+        if supported {
+            Menu("Abrir otro cuaderno al lado", systemImage: "rectangle.split.2x1") {
+                ForEach(library.list(.recents).filter { $0.id != current }.prefix(12)) { d in
+                    Button(d.title) { openWindow(id: "document", value: d.id) }
+                }
+            }
+        }
+    }
+}
