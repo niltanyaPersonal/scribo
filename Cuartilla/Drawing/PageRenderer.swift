@@ -2,7 +2,7 @@ import PencilKit
 import UIKit
 
 /// Estado editable de una página en memoria.
-struct PageState: Equatable {
+struct PageState: Equatable, @unchecked Sendable {
     var drawing = PKDrawing()
     var elements: [PageElement] = []
 }

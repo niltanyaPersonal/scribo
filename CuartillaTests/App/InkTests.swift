@@ -24,8 +24,9 @@ final class InkTests: XCTestCase {
         let s = try store()
         let doc = NotebookDocument(title: "Tinta", pages: [PageInfo()])
         try s.saveDocument(doc)
-        let drawing = PKDrawing(strokes: InkKind.allCases.enumerated().map { i, k in
-            stroke(CGPoint(x: 20, y: 30 + i * 40), CGPoint(x: 300, y: 30 + i * 40), k)
+        let drawing = PKDrawing(strokes: InkKind.allCases.enumerated().map { i, k -> PKStroke in
+            let y = CGFloat(30 + i * 40)
+            return stroke(CGPoint(x: 20, y: y), CGPoint(x: 300, y: y), k)
         })
         try s.savePage(PageContent(drawing: drawing.dataRepresentation()), doc: doc.id, page: doc.pages[0].id)
         let back = try PKDrawing.decode(s.loadPage(doc.id, doc.pages[0].id).drawing)
@@ -130,7 +131,11 @@ final class InkTests: XCTestCase {
         UIGraphicsPushContext(ctx)
         image.draw(at: CGPoint(x: 20 - p.x, y: 20 - p.y))
         UIGraphicsPopContext()
-        return stride(from: 0, to: px.count, by: 4).contains { px[$0] > 180 && px[$0 + 1] < 110 && px[$0 + 2] < 110 }
+        for i in stride(from: 0, to: px.count, by: 4) {
+            let r = px[i], g = px[i + 1], b = px[i + 2]
+            if r > 180, g < 110, b < 110 { return true }
+        }
+        return false
     }
 
     /// Un PDF que no es tal no debe dejar restos en la biblioteca.
@@ -152,7 +157,10 @@ final class InkTests: XCTestCase {
     }
 
     func testSavingADensePageIsFast() throws {
-        let strokes = (0..<1500).map { i in stroke(CGPoint(x: i % 50 * 11, y: i / 50 * 26), CGPoint(x: i % 50 * 11 + 9, y: i / 50 * 26 + 12)) }
+        let strokes = (0..<1500).map { i -> PKStroke in
+            let x = CGFloat(i % 50) * 11, y = CGFloat(i / 50) * 26
+            return stroke(CGPoint(x: x, y: y), CGPoint(x: x + 9, y: y + 12))
+        }
         let drawing = PKDrawing(strokes: strokes)
         let s = try store(), doc = UUID(), page = UUID()
         try FileManager.default.createDirectory(at: s.docURL(doc).appendingPathComponent("pages"), withIntermediateDirectories: true)

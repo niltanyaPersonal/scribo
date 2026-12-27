@@ -11,8 +11,9 @@ dir=$(mktemp -d)
   echo "=== pruebas"; grep -E "Test Case.*(passed|failed|skipped)|Executed|\*\*" "$log" 2>/dev/null || true
   echo "=== final"; tail -120 "$log" 2>/dev/null || true
 } > "$dir/log.txt"
+cp /tmp/cuartilla-shots/*.png "$dir/" 2>/dev/null || true
 cd "$dir"
 git init -q -b "ci-log-$job"
-git add log.txt
+git add .
 git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "$job: $status"
 git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "ci-log-$job"
