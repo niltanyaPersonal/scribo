@@ -1,4 +1,4 @@
-# Cuartilla
+# Scribo
 
 App nativa de apuntes para iPad con Apple Pencil. Swift, SwiftUI, PencilKit, PDFKit y Vision. Sin cuentas, sin servidores y sin dependencias externas. Requiere iPadOS 17 o posterior y Xcode 16 o posterior (Xcode 27 para el reconocimiento de trazos de iPadOS 27).
 
@@ -9,9 +9,9 @@ App nativa de apuntes para iPad con Apple Pencil. Swift, SwiftUI, PencilKit, PDF
 
 ### Con un Mac
 
-1. Abre `Cuartilla.xcodeproj` en Xcode.
+1. Abre `Scribo.xcodeproj` en Xcode.
 2. **Xcode › Settings › Accounts › +** y entra con tu Apple ID.
-3. En el panel izquierdo elige el proyecto **Cuartilla**, después el *target* **Cuartilla** y la pestaña **Signing & Capabilities**. Deja marcado *Automatically manage signing* y en **Team** elige tu nombre (*Personal Team*).
+3. En el panel izquierdo elige el proyecto **Scribo**, después el *target* **Scribo** y la pestaña **Signing & Capabilities**. Deja marcado *Automatically manage signing* y en **Team** elige tu nombre (*Personal Team*).
 4. Si Xcode dice que el identificador no está disponible, cambia **Bundle Identifier** por otro tuyo. No lo vuelvas a cambiar: iPadOS trataría la app como otra distinta, sin tus cuadernos.
 5. Conecta el iPad por USB y acepta «Confiar en este ordenador».
 6. En el iPad: **Ajustes › Privacidad y seguridad › Modo de desarrollador**, actívalo y reinicia. La opción aparece después de conectar el iPad a Xcode.
@@ -22,8 +22,8 @@ App nativa de apuntes para iPad con Apple Pencil. Swift, SwiftUI, PencilKit, PDF
 
 Xcode solo existe para macOS, pero GitHub puede compilar la app en uno de sus Mac:
 
-1. Sube esta carpeta a un repositorio **privado** de GitHub. `.github/workflows/build.yml` compila, pasa las pruebas y genera `Cuartilla.ipa`.
-2. En la pestaña **Actions**, abre la última ejecución y descarga **Cuartilla-ipa**. Descomprímelo.
+1. Sube esta carpeta a un repositorio **privado** de GitHub. `.github/workflows/build.yml` compila, pasa las pruebas y genera `Scribo.ipa`.
+2. En la pestaña **Actions**, abre la última ejecución y descarga **Scribo-ipa**. Descomprímelo.
 3. Instala el `.ipa` con una herramienta que lo firme con tu Apple ID, como Sideloadly o AltStore. Son programas de terceros y piden tu Apple ID: valora usar uno secundario.
 4. Activa el Modo de desarrollador y confía en el certificado (pasos 6 y 8 de arriba).
 

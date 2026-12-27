@@ -8,12 +8,12 @@
 | `Editor/` | Controlador UIKit del lienzo e interfaz SwiftUI del editor | todo lo anterior |
 | `Library/`, `Settings/`, `App/` | Biblioteca, ajustes y ventanas | todo lo anterior |
 
-El proyecto usa carpetas sincronizadas: un fichero nuevo dentro de `Cuartilla/` entra solo en la compilación.
+El proyecto usa carpetas sincronizadas: un fichero nuevo dentro de `Scribo/` entra solo en la compilación.
 
 ## Datos
 
 ```
-Application Support/Cuartilla/Library/
+Application Support/Scribo/Library/
   folders.json   stickers.json
   docs/<cuaderno>/
     document.json          título, páginas y su orden, etiquetas, papelera

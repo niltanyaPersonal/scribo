@@ -7,11 +7,12 @@ dir=$(mktemp -d)
   echo "commit: $GITHUB_SHA"; echo "resultado: $status"
   echo "=== versiones"; head -8 "$log" 2>/dev/null || true
   echo "=== errores"; grep -E "(error|fatal error):|Fatal error|crashed" "$log" 2>/dev/null | sort -u | head -300 || true
+  echo "=== diagnóstico"; grep -E "^DIAG" "$log" 2>/dev/null || true
   echo "=== avisos"; grep -E "warning:" "$log" 2>/dev/null | sort -u | head -150 || true
   echo "=== pruebas"; grep -E "Test Case.*(passed|failed|skipped)|Executed|\*\*" "$log" 2>/dev/null || true
   echo "=== final"; tail -120 "$log" 2>/dev/null || true
 } > "$dir/log.txt"
-cp /tmp/cuartilla-shots/*.png "$dir/" 2>/dev/null || true
+cp /tmp/scribo-shots/*.png "$dir/" 2>/dev/null || true
 cd "$dir"
 git init -q -b "ci-log-$job"
 git add .

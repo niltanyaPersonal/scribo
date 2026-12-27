@@ -1,0 +1,413 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		F83B041DB11F2960EA60E0E8 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		99EFD9618A02E6037CE52737 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		9B7D173B068DC4D5517BFAE9 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F83B041DB11F2960EA60E0E8,
+				99EFD9618A02E6037CE52737,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D29FABF6C1620D4EA88EFFFF = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Config/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = dev.niltanya.scribo;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTS_MACCATALYST = NO;
+			};
+			name = Debug;
+		};
+		85F5BD0C86FC3418E47B2C5B = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Config/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = dev.niltanya.scribo;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTS_MACCATALYST = NO;
+			};
+			name = Release;
+		};
+		E44D8B4336FA49832F34F38E = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D29FABF6C1620D4EA88EFFFF,
+				85F5BD0C86FC3418E47B2C5B,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DAC50A3BDC9C07586852243A = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.niltanya.scribo.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Scribo.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Scribo";
+			};
+			name = Debug;
+		};
+		49D13579CA0A1707DE101496 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.niltanya.scribo.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Scribo.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Scribo";
+			};
+			name = Release;
+		};
+		DE3EAF4F8C1523340968B763 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DAC50A3BDC9C07586852243A,
+				49D13579CA0A1707DE101496,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6744C8D6EE795CB951093459 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.niltanya.scribo.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Scribo;
+			};
+			name = Debug;
+		};
+		4F3E53ACA863949CD537813D = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.niltanya.scribo.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Scribo;
+			};
+			name = Release;
+		};
+		EFCBDBBF5365F8C24F25ED8D = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6744C8D6EE795CB951093459,
+				4F3E53ACA863949CD537813D,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		72C52B33860395F862C4D33D = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = Scribo.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		9A1F1B3DA40582BE99A26CB1 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Scribo;
+			sourceTree = "<group>";
+		};
+		84A8A3B2671FAC49FF521A7D = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		168668657AE159C8224D342F = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BF7B8E754FFA5B73C7FAB8E4 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3319A1891D7349FDDB3F0678 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E44D8B4336FA49832F34F38E;
+			buildPhases = (
+				84A8A3B2671FAC49FF521A7D,
+				168668657AE159C8224D342F,
+				BF7B8E754FFA5B73C7FAB8E4,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				9A1F1B3DA40582BE99A26CB1,
+			);
+			name = Scribo;
+			productName = Scribo;
+			productReference = 72C52B33860395F862C4D33D;
+			productType = "com.apple.product-type.application";
+		};
+		FF9BD12986D4FC7E7F7EA9AD = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = ScriboTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		15FE80968C4BEA12DAD37262 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ScriboTests;
+			sourceTree = "<group>";
+		};
+		27D116E2D383636B4DEAE662 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DE3449D0DE306BCCE3DCC605 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B871C8852B40B4038C61B049 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9A7B41AB10AF0615D0D2444E = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DE3EAF4F8C1523340968B763;
+			buildPhases = (
+				27D116E2D383636B4DEAE662,
+				DE3449D0DE306BCCE3DCC605,
+				B871C8852B40B4038C61B049,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				017153D4B90EF6EF2B163A2D,
+			);
+			fileSystemSynchronizedGroups = (
+				15FE80968C4BEA12DAD37262,
+			);
+			name = ScriboTests;
+			productName = ScriboTests;
+			productReference = FF9BD12986D4FC7E7F7EA9AD;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		BFDAA8D756560C46EAA62866 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = ScriboUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		479996E74D280851B08CE423 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ScriboUITests;
+			sourceTree = "<group>";
+		};
+		67B72983AA51BDD79B86055A = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E119E1388910B712379805E8 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		395649B17C47562C3A45AF7B = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		56144065B1914D0B7E80432C = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EFCBDBBF5365F8C24F25ED8D;
+			buildPhases = (
+				67B72983AA51BDD79B86055A,
+				E119E1388910B712379805E8,
+				395649B17C47562C3A45AF7B,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				6BCC98DAAFA623A1B92625A7,
+			);
+			fileSystemSynchronizedGroups = (
+				479996E74D280851B08CE423,
+			);
+			name = ScriboUITests;
+			productName = ScriboUITests;
+			productReference = BFDAA8D756560C46EAA62866;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		CAF9B6B99962BF5C22648242 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		2245023265AE4CF87D02C8B6 = {
+			isa = PBXGroup;
+			children = (
+				CAF9B6B99962BF5C22648242,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		86024CAD1E83101D97359D73 = {
+			isa = PBXGroup;
+			children = (
+				72C52B33860395F862C4D33D,
+				FF9BD12986D4FC7E7F7EA9AD,
+				BFDAA8D756560C46EAA62866,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		FAD58DE7366495DB4650CFEF = {
+			isa = PBXGroup;
+			children = (
+				9A1F1B3DA40582BE99A26CB1,
+				15FE80968C4BEA12DAD37262,
+				479996E74D280851B08CE423,
+				2245023265AE4CF87D02C8B6,
+				86024CAD1E83101D97359D73,
+			);
+			sourceTree = "<group>";
+		};
+		A235EF22191BC513A8C9FE98 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46F86FAA6BBF9AC94A7E4595;
+			proxyType = 1;
+			remoteGlobalIDString = 3319A1891D7349FDDB3F0678;
+			remoteInfo = Scribo;
+		};
+		017153D4B90EF6EF2B163A2D = {
+			isa = PBXTargetDependency;
+			target = 3319A1891D7349FDDB3F0678;
+			targetProxy = A235EF22191BC513A8C9FE98;
+		};
+		717E250BCDFBD37B3A089C38 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46F86FAA6BBF9AC94A7E4595;
+			proxyType = 1;
+			remoteGlobalIDString = 3319A1891D7349FDDB3F0678;
+			remoteInfo = Scribo;
+		};
+		6BCC98DAAFA623A1B92625A7 = {
+			isa = PBXTargetDependency;
+			target = 3319A1891D7349FDDB3F0678;
+			targetProxy = 717E250BCDFBD37B3A089C38;
+		};
+		46F86FAA6BBF9AC94A7E4595 = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					9A7B41AB10AF0615D0D2444E = {
+						TestTargetID = 3319A1891D7349FDDB3F0678;
+					};
+					56144065B1914D0B7E80432C = {
+						TestTargetID = 3319A1891D7349FDDB3F0678;
+					};
+				};
+			};
+			buildConfigurationList = 9B7D173B068DC4D5517BFAE9;
+			developmentRegion = es;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				es,
+				Base,
+			);
+			mainGroup = FAD58DE7366495DB4650CFEF;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 86024CAD1E83101D97359D73;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				3319A1891D7349FDDB3F0678,
+				9A7B41AB10AF0615D0D2444E,
+				56144065B1914D0B7E80432C,
+			);
+		};
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595;
+}

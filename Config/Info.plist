@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>es</string>
-	<key>CFBundleDisplayName</key><string>Cuartilla</string>
+	<key>CFBundleDisplayName</key><string>Scribo</string>
 	<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -34,20 +34,20 @@
 			<key>LSItemContentTypes</key><array><string>com.adobe.pdf</string></array>
 		</dict>
 		<dict>
-			<key>CFBundleTypeName</key><string>Cuaderno de Cuartilla</string>
+			<key>CFBundleTypeName</key><string>Cuaderno de Scribo</string>
 			<key>CFBundleTypeRole</key><string>Editor</string>
 			<key>LSHandlerRank</key><string>Owner</string>
-			<key>LSItemContentTypes</key><array><string>app.cuartilla.notebook</string></array>
+			<key>LSItemContentTypes</key><array><string>app.scribo.notebook</string></array>
 		</dict>
 	</array>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
-			<key>UTTypeIdentifier</key><string>app.cuartilla.notebook</string>
-			<key>UTTypeDescription</key><string>Cuaderno de Cuartilla</string>
+			<key>UTTypeIdentifier</key><string>app.scribo.notebook</string>
+			<key>UTTypeDescription</key><string>Cuaderno de Scribo</string>
 			<key>UTTypeConformsTo</key><array><string>public.data</string></array>
 			<key>UTTypeTagSpecification</key>
-			<dict><key>public.filename-extension</key><array><string>cuartilla</string></array></dict>
+			<dict><key>public.filename-extension</key><array><string>scribo</string></array></dict>
 		</dict>
 	</array>
 </dict>

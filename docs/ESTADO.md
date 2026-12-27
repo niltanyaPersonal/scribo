@@ -23,7 +23,7 @@ Hasta completar las tres últimas, «implementado» significa que el código est
 
 **PDF.** Importar desde Archivos o Compartir, anotar, buscar en su texto y exportar cuaderno, página o imagen. Se conserva el original.
 
-**Datos.** Autoguardado, recuperación, copia completa en ZIP con restauración verificada, cuaderno suelto `.cuartilla` y sincronización opcional con una carpeta.
+**Datos.** Autoguardado, recuperación, copia completa en ZIP con restauración verificada, cuaderno suelto `.scribo` y sincronización opcional con una carpeta.
 
 ## Limitaciones
 
