@@ -79,18 +79,6 @@ struct ExamPart: Codable, Equatable {
         guard total > 0, p.allSatisfy({ $0.points > 0 }) else { return p.map { _ in (1000 / Double(p.count)).rounded() / 100 } }
         return p.map { ($0.points / total * 1000).rounded() / 100 }
     }
-    /// Un ejercicio partido entre dos trozos del documento puede salir dos veces.
-    static func merge(_ lists: [[ExamPart]]) -> [ExamPart] {
-        var out: [ExamPart] = [], seen: Set<String> = []
-        for p in lists.joined() {
-            let name = TextIndex.fold(p.title + " " + p.type)
-            if ["instruccion", "administrativ", "entrega"].contains(where: name.contains) { continue }
-            // «Pregunta 2» y «2.» son la misma.
-            let title = TextIndex.fold(p.title), digits = title.filter(\.isNumber), key = digits.isEmpty ? title.filter(\.isLetter) : digits
-            if seen.insert(key).inserted { out.append(p) }
-        }
-        return out
-    }
 }
 
 struct ExamQuestion: Codable, Equatable, Identifiable {
@@ -135,6 +123,8 @@ struct Exam: Codable, Equatable, Identifiable {
     var layoutOf: UUID?
     /// Temas que ya han salido en algún simulacro: los siguientes avanzan por el resto.
     var covered: [String]?
+    /// Encargo que el PC está preparando. Se conserva hasta recogerlo, aunque se cierre la app.
+    var job: String?
 
     /// Cuadernos que sirven de modelo. Si todos parecen PEC, no hay teoría de la que preguntar: entonces cuentan como temario.
     func practice(title: (UUID) -> String?) -> [UUID] {

@@ -61,8 +61,8 @@ final class FolderImport: ObservableObject {
     private func run(_ items: [Item], _ parent: [String]) async {
         let library = LibraryModel.shared, store = library.store
         // Con la pantalla apagada iPadOS suspendería la app a medias.
-        Awake.hold()
-        defer { progress = nil; task = nil; Awake.release() }
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer { progress = nil; task = nil; UIApplication.shared.isIdleTimerDisabled = false }
         var known = Set(library.documents.values.filter { $0.trashedAt == nil }.compactMap(\.source)), streak = 0
         for (n, i) in items.enumerated() {
             if Task.isCancelled { return }

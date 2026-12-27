@@ -2,14 +2,14 @@
 
 Hace de puente entre el iPad y Ollama. Solo escucha en este PC (127.0.0.1); Tailscale lo publica
 dentro de tu red privada. Exige un código y solo ofrece lo que Scribo necesita: desde fuera no se
-pueden borrar ni descargar modelos. No registra el contenido de los apuntes: las respuestas viven en memoria
-como mucho un día y en disco solo quedan las copias de seguridad.
+pueden borrar ni descargar modelos. Las respuestas viven en memoria como mucho un día. En disco quedan las copias
+de seguridad y, en la carpeta de datos, los simulacros encargados y los temas leídos, que se borran solos a las semanas.
 """
 import base64, binascii, hashlib, hmac, io, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request, uuid, zipfile
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import carpetas
+import carpetas, examen
 
 PUERTO = int(os.environ.get("SCRIBO_PUERTO", "11500"))
 OLLAMA = "http://127.0.0.1:11434"
@@ -100,7 +100,8 @@ SIMBOLOS = {"\\rightarrow": "→", "\\implies": "⇒", "\\div": "÷", "\\alpha":
 EXACTAS = {"traducir", "corregir", "transcribir", "formula", "codigo", "cronologia", "mapa", "formato", "temario"}
 
 # La transcripción va por procesador: no hace esperar a las preguntas.
-gpu, oido = threading.Lock(), threading.Lock()
+gpu, oido, mesa = threading.Lock(), threading.Lock(), threading.Lock()
+urgentes = 0
 trabajos, cerrojo = {}, threading.Lock()
 
 
@@ -205,7 +206,21 @@ def ordenar(tarea, t, valor=0):
     return salida
 
 
-def preguntar(p, cancelado=lambda: False):
+def turno(fondo):
+    """Una petición cada vez. Los trabajos largos ceden el paso a quien está esperando delante del iPad."""
+    global urgentes
+    if fondo:
+        while True:
+            while urgentes: time.sleep(0.2)
+            if gpu.acquire(timeout=5): return
+    with cerrojo: urgentes += 1
+    try:
+        if not gpu.acquire(timeout=600): raise Fallo(503, "La IA está ocupada con otra petición.")
+    finally:
+        with cerrojo: urgentes -= 1
+
+
+def preguntar(p, cancelado=lambda: False, fondo=False):
     tarea = p.get("tarea")
     if tarea not in TAREAS: raise Fallo(400, "Tarea desconocida.")
     texto, pregunta = str(p.get("texto") or "")[:MAX_TEXTO if tarea not in PIENSA else 14_000], str(p.get("pregunta") or "")[:2000]
@@ -246,7 +261,7 @@ def preguntar(p, cancelado=lambda: False):
         n = max(1, numero("apartados", 12))
         cuerpo["format"] = json.loads(json.dumps(FORMATOS[tarea]))
         cuerpo["format"]["properties"]["lista"].update(minItems=n, maxItems=n)
-    if not gpu.acquire(timeout=600): raise Fallo(503, "La IA está ocupada con otra petición.")
+    turno(fondo)
     try:
         r = urllib.request.Request(OLLAMA + "/api/chat", json.dumps(cuerpo).encode(), {"Content-Type": "application/json"})
         texto_final, d = [], {}
@@ -291,6 +306,106 @@ def encargar(p):
     with cerrojo: trabajos[id_]["cancelado"] = False
     threading.Thread(target=hacer, daemon=True).start()
     return {"trabajo": id_}
+
+
+# MARK: Simulacros
+
+ENCARGOS, LEIDO = CARPETA / "simulacros", CARPETA / "leido"
+ID = re.compile(r"[0-9a-f]{32}")
+
+
+def ia_lista():
+    try:
+        with urllib.request.urlopen(OLLAMA + "/api/tags", timeout=4) as r: return MODELO in [m["name"] for m in json.load(r)["models"]]
+    except (OSError, ValueError): return False
+
+
+def escribir(ruta, d):
+    """Entero o nada: un corte de luz no deja un archivo a medias."""
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    t = ruta.with_suffix(f".{uuid.uuid4().hex}.tmp")
+    t.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    os.replace(t, ruta)
+
+
+def leer_json(ruta):
+    try: return json.loads(ruta.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return None
+
+
+def despierto(si):
+    """Que Windows no se suspenda solo a mitad de un examen."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if si else 0x80000000)
+
+
+def encargar_examen(p):
+    try: examen.validar(p)
+    except ValueError: raise Fallo(400, "Petición no válida.")
+    id_ = uuid.uuid4().hex
+    escribir(ENCARGOS / f"{id_}.pendiente.json", p)
+    lanzar(id_, p)
+    return {"trabajo": id_}
+
+
+def lanzar(id_, p):
+    with cerrojo: trabajos[id_] = {"estado": "en curso", "progreso": 0, "texto": "En cola: el PC está con otro examen" if mesa.locked() else "Empezando", "caduca": time.time() + 14 * 86400, "cancelado": False}
+    threading.Thread(target=preparar_examen, args=(id_, p), daemon=True).start()
+
+
+def preparar_examen(id_, p):
+    def poner(**k):
+        with cerrojo: trabajos[id_].update(k)
+    cancelado = lambda: trabajos[id_]["cancelado"]
+    def vivo():
+        for _ in range(60):
+            if ia_lista(): return
+            if cancelado(): raise examen.Parado
+            time.sleep(10)
+        raise examen.NoSale("Ollama no responde en el PC. Comprueba que está abierto.")
+    pendiente = ENCARGOS / f"{id_}.pendiente.json"
+    with mesa:
+        despierto(True)
+        try:
+            e = examen.Examen(p, lambda q: preguntar(q, cancelado, fondo=True), Fallo, vivo, lambda t, n: poner(texto=t, progreso=n), cancelado,
+                              lambda k: leer_json(LEIDO / f"{k}.json"), lambda k, t: escribir(LEIDO / f"{k}.json", t))
+            fin = {"estado": "listo", "progreso": 1, "texto": "", "examen": e.hacer()}
+        except examen.Parado:
+            pendiente.unlink(missing_ok=True)
+            return poner(estado="error", error="Parado.")
+        except examen.NoSale as e: fin = {"estado": "error", "error": str(e)}
+        except Fallo as e: fin = {"estado": "error", "error": e.texto}
+        except Exception as e:
+            print("Simulacro fallido:", type(e).__name__, flush=True)
+            fin = {"estado": "error", "error": "Error interno del servidor."}
+        finally: despierto(False)
+        # Se guarda antes de avisar: se puede recoger aunque el PC se reinicie.
+        try: escribir(ENCARGOS / f"{id_}.hecho.json", fin); pendiente.unlink(missing_ok=True)
+        except OSError: print("No se ha podido guardar un simulacro.", flush=True)
+        poner(**fin)
+
+
+def ver_examen(id_):
+    if not ID.fullmatch(id_): raise Fallo(404, "No existe.")
+    with cerrojo: t = dict(trabajos.get(id_) or {})
+    t = t or leer_json(ENCARGOS / f"{id_}.hecho.json")
+    if not t: raise Fallo(404, "Ese examen ya no está en el PC. Prepáralo otra vez: lo que ya está leído no se vuelve a leer.")
+    return {k: v for k, v in t.items() if k not in ("caduca", "cancelado")}
+
+
+def retomar():
+    """Al abrir: sigue con lo que se quedó a medias y limpia lo viejo, siempre dentro de sus dos carpetas."""
+    for carpeta, dias in ((ENCARGOS, 14), (LEIDO, 90)):
+        for f in list(carpeta.glob("*.json")) + list(carpeta.glob("*.tmp")):
+            if time.time() - f.stat().st_mtime > dias * 86400: f.unlink(missing_ok=True)
+    n = 0
+    for f in sorted(ENCARGOS.glob("*.pendiente.json"), key=lambda f: f.stat().st_mtime):
+        p, id_ = leer_json(f), f.name.split(".")[0]
+        try: examen.validar(p)
+        except ValueError: f.unlink(missing_ok=True); continue
+        if ID.fullmatch(id_): lanzar(id_, p); n += 1
+    return n
 
 
 # MARK: Carpetas de asignaturas
@@ -479,10 +594,8 @@ class Peticion(BaseHTTPRequestHandler):
         def f():
             if self.path == "/carpetas": return listar_carpetas()
             if self.path == "/salud":
-                try:
-                    with urllib.request.urlopen(OLLAMA + "/api/tags", timeout=4) as r: hay = MODELO in [m["name"] for m in json.load(r)["models"]]
-                except (OSError, ValueError): hay = False
-                return {"ok": hay, "modelo": MODELO, "version": 2}
+                return {"ok": ia_lista(), "modelo": MODELO, "version": 3}
+            if self.path.startswith("/examen/"): return ver_examen(self.path[8:])
             if self.path.startswith("/trabajo/"):
                 with cerrojo: t = trabajos.get(self.path[9:]); t = dict(t) if t else None
                 if not t: raise Fallo(404, "Esa transcripción ya no está en el PC.")
@@ -499,11 +612,12 @@ class Peticion(BaseHTTPRequestHandler):
                 with cerrojo:
                     if self.path[10:] in trabajos: trabajos[self.path[10:]]["cancelado"] = True
                 return {}
-            if self.path in ("/preguntar", "/encargar"):
+            if self.path in ("/preguntar", "/encargar", "/examen"):
                 try: p = json.loads(self.rfile.read(self.largo(MAX_PETICION)))
                 except ValueError: raise Fallo(400, "Petición no válida.")
                 if not isinstance(p, dict): raise Fallo(400, "Petición no válida.")
                 p.pop("_modelo", None)
+                if self.path == "/examen": return encargar_examen(p)
                 return encargar(p) if self.path == "/encargar" else preguntar(p)
             if self.path == "/transcribir":
                 resta = self.largo(MAX_AUDIO)
@@ -538,10 +652,12 @@ def publicar():
 if __name__ == "__main__":
     Peticion.codigo = codigo_acceso()
     s = ThreadingHTTPServer(("127.0.0.1", PUERTO), Peticion)
+    a_medias = retomar()
     tunel, donde = publicar()
     print(f"\n  IA de Scribo ({MODELO})\n")
     if tunel: print(f"  Dirección del PC:  {donde}\n  Código:            {Peticion.codigo}\n\n  Escríbelos en el iPad: Scribo > Ajustes > IA en tu PC.\n  Deja esta ventana abierta: sin ella no hay IA ni copias. Para apagarla, ciérrala.\n  Copias de tus cuadernos: {COPIAS}", flush=True)
     else: print("  ATENCIÓN: el iPad no podrá conectar.\n  " + donde, flush=True)
+    if a_medias: print(f"\n  Sigo con {a_medias} examen(es) que se quedaron a medias.", flush=True)
     try: s.serve_forever()
     except KeyboardInterrupt: pass
     finally:

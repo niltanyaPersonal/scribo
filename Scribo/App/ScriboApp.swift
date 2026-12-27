@@ -24,7 +24,9 @@ struct ScriboApp: App {
         }
         .onChange(of: phase) { _, new in
             switch new {
-            case .active: Task { await SyncService.shared.sync(); await PCBackup.shared.runIfDue(); await Reminders.shared.refresh() }
+            case .active:
+                StudyModel.shared.resumeExams()
+                Task { await SyncService.shared.sync(); await PCBackup.shared.runIfDue(); await Reminders.shared.refresh() }
             case .inactive, .background: Lifecycle.save()
             @unknown default: break
             }

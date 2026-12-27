@@ -19,7 +19,6 @@ struct LibraryView: View {
     @ObservedObject private var backup = PCBackup.shared
     @ObservedObject private var importer = FolderImport.shared
     @ObservedObject private var summaries = Summaries.shared
-    @ObservedObject private var reader = SubjectReader.shared
 
     private enum Sheet: Identifiable {
         case new, settings, computer, details(UUID), share(URL)
@@ -168,7 +167,7 @@ struct LibraryView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 4) {
                 if let p = importer.progress { Label("Importando \(p.done + 1) de \(p.total)", systemImage: "square.and.arrow.down") }
-                if let p = reader.progress { Label("Leyendo la asignatura: \(p.done + 1) de \(p.total)", systemImage: "book") }
+                if study.data.exams.contains(where: { $0.job != nil }) { Label("Tu PC está preparando un examen", systemImage: "graduationcap") }
                 if summaries.status != nil { Label("Preparando resúmenes", systemImage: "doc.text") }
                 if indexer.remaining > 0 { Label("Leyendo \(indexer.remaining) páginas escaneadas", systemImage: "text.viewfinder") }
                 if backup.running { Label("Copiando en el PC…", systemImage: "desktopcomputer") }

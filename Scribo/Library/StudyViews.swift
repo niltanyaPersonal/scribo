@@ -325,8 +325,6 @@ struct ExamForm: View {
                         exam.docs = chosen.sorted { $0.uuidString < $1.uuidString }
                         exam.models = exam.docs.filter { library.documents[$0].map(isModel) ?? false }
                         study.update { d in if let i = d.exams.firstIndex(where: { $0.id == exam.id }) { d.exams[i] = exam } else { d.exams.append(exam) } }
-                        // Se adelanta la lectura para que el primer simulacro tarde menos.
-                        if Assistant.shared.isConfigured { let docs = exam.docs; Task { _ = try? await SubjectReader.shared.read(docs) } }
                         dismiss()
                     }
                     .disabled(exam.title.trimmingCharacters(in: .whitespaces).isEmpty || chosen.isEmpty)
@@ -353,7 +351,6 @@ struct ExamDetail: View {
     @State private var count = 5
     @State private var editing: Exam?
     @State private var made = false
-    @ObservedObject private var reader = SubjectReader.shared
     @State private var state: SubjectReader.State?
 
     var body: some View {
@@ -366,11 +363,9 @@ struct ExamDetail: View {
                 }
                 if let w = study.working[id] {
                     Section {
-                        if let p = reader.progress {
-                            ProgressView(value: Double(p.done), total: Double(p.total)) { Text("Leyendo la asignatura entera: parte \(p.done + 1) de \(p.total)") } currentValueLabel: { Text(p.title) }
-                            Button("Parar", role: .destructive) { reader.stop() }
-                        } else { HStack { ProgressView(); Text(w) } }
-                    } footer: { Text("Puedes salir de aquí y usar otros cuadernos, pero no cierres Scribo.") }
+                        if let p = study.progress[id] { ProgressView(value: p) { Text(w) } } else { HStack { ProgressView(); Text(w) } }
+                        if e.job != nil { Button("Parar", role: .destructive) { study.stopPreparing(id) } }
+                    } footer: { if e.job != nil { Text("Lo está haciendo tu PC: puedes ir a otras aplicaciones, bloquear el iPad o cerrar Scribo. Al volver aparecerá aquí. Deja el PC encendido con la ventana de la IA abierta.") } }
                 } else if e.isRunning {
                     Section {
                         Button("Seguir con el examen", systemImage: "pencil.line") { open(e) }.font(.headline)
@@ -396,7 +391,7 @@ struct ExamDetail: View {
             }
             .navigationTitle(e.title).navigationBarTitleDisplayMode(.inline)
             .sheet(item: $editing) { ExamForm(exam: $0) }
-            .task(id: "\(e.docs.hashValue) \(reader.revision)") { state = await SubjectReader.state(e.docs) }
+            .task(id: "\(e.docs.hashValue) \(study.outlines)") { state = await SubjectReader.state(e.docs) }
         } else { ContentUnavailableView("Este examen ya no existe", systemImage: "checklist") }
     }
 
@@ -420,7 +415,7 @@ struct ExamDetail: View {
                 if format != nil, e.layoutOf == format, let l = e.layout { Text("\(l.count == 1 ? "1 ejercicio" : "\(l.count) ejercicios"): " + zip(l, ExamPart.points(l)).map { "\($0.type) (\(Expression.format($1)) p.)" }.joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary) }
                 Button(e.questions.isEmpty ? "Preparar simulacro" : "Preparar otro simulacro", systemImage: "sparkles") { study.prepare(id, topics: topics.trimmingCharacters(in: .whitespacesAndNewlines), count: count) }
             } else { Text("Para preparar y corregir simulacros, activa la IA en Ajustes → IA en tu PC.").foregroundStyle(.secondary) }
-        } header: { Text("Simulacro") } footer: { Text(e.questions.isEmpty ? "La IA lee todos los documentos, estudia el formato de la PEC que elijas y redacta un examen igual que reparte los ejercicios por toda la asignatura. Cuenta con uno o dos minutos por ejercicio." : "Sustituye las preguntas y notas del anterior. Su cuaderno se conserva.") }
+        } header: { Text("Simulacro") } footer: { Text(e.questions.isEmpty ? "La IA lee todos los documentos, estudia el formato de la PEC que elijas y redacta un examen igual que reparte los ejercicios por toda la asignatura. Lo hace tu PC: en cuanto reciba los documentos puedes salir de Scribo." : "Sustituye las preguntas y notas del anterior. Su cuaderno se conserva.") }
     }
 
     @ViewBuilder private func results(_ e: Exam) -> some View {

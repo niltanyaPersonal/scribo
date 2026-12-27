@@ -24,21 +24,6 @@ final class FoldersTests: XCTestCase {
         XCTAssertNil([a].resolving([]).target)
     }
 
-    func testExamZonesCoverTheWholeSubject() {
-        let n = (0..<200).map { 400 + $0 % 7 * 300 }, z = StudyText.stretches(n, parts: 6)
-        XCTAssertEqual(z.count, 6)
-        XCTAssertEqual(z.flatMap(Array.init), Array(0..<200))
-        for r in z { for at in [0, 0.5, 1] {
-            let w = StudyText.window(n, in: r, limit: 5500, at: at)
-            XCTAssertTrue(r.contains(w.lowerBound) && w.upperBound <= r.upperBound)
-            XCTAssertGreaterThanOrEqual(n[w].reduce(0, +), 5500)
-            XCTAssertLessThan(n[w].reduce(0, +), 5500 + 2300)
-        } }
-        XCTAssertEqual(StudyText.stretches([10, 9000, 10], parts: 5).flatMap(Array.init), [0, 1, 2])
-        XCTAssertTrue(StudyText.stretches([], parts: 3).isEmpty)
-        XCTAssertEqual(StudyText.window([10, 10], in: 0..<2, limit: 100, at: 1), 0..<2)
-    }
-
     func testChunksLoseNothing() {
         let n = [5, 5, 5, 40, 1, 1], c = StudyText.chunks(n, limit: 12)
         XCTAssertEqual(c, [0..<2, 2..<3, 3..<4, 4..<6])
@@ -61,7 +46,6 @@ final class FoldersTests: XCTestCase {
         func p(_ t: String, _ v: Double) -> ExamPart { ExamPart(title: t, type: "", points: v, parts: 0, description: "", topics: "") }
         XCTAssertEqual(ExamPart.points([p("1", 25), p("2", 75)]), [2.5, 7.5])
         XCTAssertEqual(ExamPart.points([p("1", 3), p("2", 0)]), [5, 5])
-        XCTAssertEqual(ExamPart.merge([[p("Pregunta 1", 1), p("Pregunta 2.", 1)], [p("2", 1), p("Formato y fecha de entrega", 1), p("3", 1)]]).map(\.title), ["Pregunta 1", "Pregunta 2.", "3"])
         let ids = (0..<4).map { _ in UUID() }, names = ["PID_1", "PEC3_NilTana", "Pec3Enunciado", "Examen25-01-2025"], title: (UUID) -> String? = { names[ids.firstIndex(of: $0)!] }
         var e = Exam(title: "x", docs: ids)
         XCTAssertEqual(e.formatDoc(title: title), ids[3])

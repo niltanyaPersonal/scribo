@@ -37,7 +37,7 @@ El simulador no reproduce presión, inclinación, latencia ni rechazo de la palm
 
 **Repaso.** Tapar zonas con el lápiz o todos los textos de una lámina, tarjetas a mano o preparadas por la IA, y repetición espaciada (familia SM-2) que se adelanta si hay examen.
 
-**Lectura de la asignatura.** Antes de preparar un simulacro, la IA lee por partes todas las páginas con texto de los recursos y las PEC y guarda una lista de temas en `docs/<id>/outline.json`. Los ejercicios se reparten por zonas distintas de esa lista y cada simulacro empieza por los temas que aún no han salido. «Preguntar» también la aprovecha.
+**Lectura de la asignatura.** El simulacro lo prepara entero el PC (`Servidor/examen.py`): el iPad manda los documentos, guarda el encargo en `Exam.job` y lo recoge al volver, así que se puede cambiar de app o cerrar Scribo. El encargo sobrevive a un reinicio del PC. Antes de redactar, la IA lee por partes todas las páginas con texto de los recursos y las PEC y guarda una lista de temas en `docs/<id>/outline.json`. Los ejercicios se reparten por zonas distintas de esa lista y cada simulacro empieza por los temas que aún no han salido. «Preguntar» también la aprovecha.
 
 **Exámenes.** Copian el formato del examen o la PEC elegidos (ejercicios, apartados, puntos y duración) con contenido de los recursos; cada solución se obtiene resolviendo el ejercicio aparte. También en formato libre, con preguntas repartidas por todo el temario. Se pueden dejar a medias con el reloj parado, pedir pistas, el siguiente paso, la teoría o la solución, y finalizar y corregir desde el propio cuaderno; simulacro preparado por la IA en un cuaderno con una página por pregunta y reloj; corrección sobre la foto de cada respuesta, con nota editable y temas que repasar.
 
@@ -68,7 +68,7 @@ El simulador no reproduce presión, inclinación, latencia ni rechazo de la palm
 | Resaltar una palabra manuscrita | La posición la da Vision, que lee peor la letra que el buscador. | Lleva a la página y avisa si no puede señalar el sitio. |
 | Copia diaria | iPadOS no deja a la app trabajar cuando quiera. | Se hace al usar Scribo, con el PC encendido y su ventana abierta. No usa datos móviles. |
 | Tarjetas y exámenes en la carpeta de iCloud | La sincronización va por cuadernos. | Entran en las copias completas, en el PC o en ZIP. |
-| Lectura completa | La primera vez tarda (unos 20 s por cada 6 páginas densas) y Scribo tiene que seguir abierto. Los dibujos y figuras sin texto no se leen. | Se guarda: después solo se releen las páginas que cambien. La ficha del examen dice cuántas páginas no tienen texto. |
+| Lectura completa | La primera vez tarda (unos 20 s por cada 6 páginas densas) y el PC tiene que seguir encendido con la IA abierta. Scribo solo hace falta abierto mientras envía los documentos y reconoce páginas escaneadas. No hay aviso en el iPad al terminar. Los dibujos y figuras sin texto no se leen. | Se guarda: después solo se releen las páginas que cambien. La ficha del examen dice cuántas páginas no tienen texto. |
 | Excel, vídeos y ZIP | No se importan. | Guardar el Excel como PDF. |
 | PDF con contraseña | No se pide la contraseña. | Importar una copia sin protección. |
 | Copias de más de 4 GB | Límite del ZIP clásico. | Exportar cuadernos por separado. |

@@ -43,35 +43,6 @@ extension Array where Element == Folder {
 }
 
 extension StudyText {
-    /// Divide las páginas en tramos seguidos con una cantidad parecida de texto.
-    static func stretches(_ lengths: [Int], parts: Int) -> [Range<Int>] {
-        let total = lengths.reduce(0, +)
-        guard total > 0, parts > 0 else { return [] }
-        var out: [Range<Int>] = [], start = 0, sum = 0
-        for i in lengths.indices {
-            sum += lengths[i]
-            // Se cierra al alcanzar la parte proporcional; una página enorme puede ocupar varios tramos.
-            if sum * parts >= total * (out.count + 1) || i == lengths.count - 1 {
-                out.append(start..<i + 1)
-                start = i + 1
-                if out.count == parts { break }
-            }
-        }
-        return out
-    }
-
-    /// Páginas seguidas dentro de un tramo que suman más o menos `limit`. `at` va de 0 a 1 y decide dónde empiezan.
-    static func window(_ lengths: [Int], in r: Range<Int>, limit: Int, at: Double) -> Range<Int> {
-        guard !r.isEmpty else { return r }
-        // El último comienzo desde el que todavía se llena el límite.
-        var last = r.upperBound - 1, sum = lengths[last]
-        while last > r.lowerBound, sum < limit { last -= 1; sum += lengths[last] }
-        let start = min(last, r.lowerBound + Int(Double(last - r.lowerBound + 1) * max(0, min(1, at))))
-        var end = start, n = 0
-        while end < r.upperBound, n < limit { n += lengths[end]; end += 1 }
-        return start..<end
-    }
-
     /// Trozos seguidos que no pasan de `limit`; una página más larga va sola.
     static func chunks(_ lengths: [Int], limit: Int) -> [Range<Int>] {
         var out: [Range<Int>] = [], start = 0, sum = 0

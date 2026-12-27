@@ -3,7 +3,7 @@ import hashlib, http.client, io, json, os, tempfile, threading, time, unittest, 
 from pathlib import Path
 from unittest import mock
 from http.server import ThreadingHTTPServer
-import carpetas, scribo_ia as s
+import carpetas, examen as x, scribo_ia as s
 
 
 class Pruebas(unittest.TestCase):
@@ -162,6 +162,119 @@ class Pruebas(unittest.TestCase):
         self.assertRaises(s.Fallo, s.ordenar, "ejercicio", d("Revisión del enunciado: si el total es 156, no existe n."))
         self.assertRaises(s.Fallo, s.ordenar, "ejercicio", d("No sale. Releamos el contexto."))
         self.assertTrue(s.ordenar("ejercicio", d("No existe ningún n entero, luego la ecuación no tiene solución."))[0]["solucion"])
+
+    # Simulacros
+
+    def temas(self, nombres): return [{"tema": n, "contenido": "", "pagina": f"p{i}"} for i, n in enumerate(nombres)]
+
+    def test_los_examenes_seguidos_cubren_toda_la_asignatura(self):
+        todo, vistos = self.temas([f"Asunto {i}" for i in range(40)]), set()
+        for _ in range(4):
+            p = x.repartir(todo, [("", 2)] * 5, vistos)
+            claves = {x.clave(t) for z in p for t in z}
+            self.assertEqual((len(claves), len(claves & vistos)), (10, 0))
+            vistos |= claves
+        self.assertEqual(len(vistos), 40)
+        self.assertEqual(len(x.repartir(todo, [("", 3)], vistos)[0]), 3)
+        self.assertEqual([len(z) for z in x.repartir(self.temas(["Uno"]), [("", 2), ("", 4), ("x", 1)], set())], [1, 1, 1])
+        self.assertEqual(x.repartir([], [("", 2)], set()), [[]])
+
+    def test_cada_ejercicio_recibe_la_zona_que_encaja(self):
+        t = self.temas(["Combinatoria básica", "Permutaciones", "Coloración de grafos", "Número cromático", "Reducción polinómica", "Clase NP completa"])
+        p = x.repartir(t, [("demostrar una reduccion polinómica en NP", 2), ("calcular permutaciones", 2), ("coloración de un mapa", 2)], set())
+        self.assertEqual([z[0]["tema"] for z in p], ["Reducción polinómica", "Combinatoria básica", "Coloración de grafos"])
+
+    def test_puntos_y_ejercicios_repetidos(self):
+        p = lambda t, v: {"titulo": t, "tipo": "", "puntos": v}
+        self.assertEqual(x.puntos([p("1", 25), p("2", 75)]), [2.5, 7.5])
+        self.assertEqual(x.puntos([p("1", 3), p("2", 0)]), [5, 5])
+        self.assertEqual([y["titulo"] for y in x.juntar([p("Pregunta 1", 1), p("Pregunta 2.", 1), p("2", 1), p("Formato y fecha de entrega", 1)])], ["Pregunta 1", "Pregunta 2."])
+
+    def encargo(self, **k):
+        hoja = lambda d, i, t: {"doc": d, "pagina": f"{d}{i}", "texto": t}
+        return {"partes": [{"clave": f"{i:024x}", "practica": False, "hojas": [hoja("T", 2 * i, f"tema{i} " * 700), hoja("T", 2 * i + 1, "sigue " * 700)]} for i in range(6)]
+                + [{"clave": "f" * 24, "practica": True, "hojas": [hoja("P", 0, "Enunciado de la PEC")]}], "cantidad": 3, "formato": "P", **k}
+
+    def ia(self, malas=()):
+        """IA de mentira: apunta lo que se le pide y falla en lo que se le diga."""
+        pedidas, comprobadas = [], [0]
+        def f(q, *_, **__):
+            pedidas.append(q); t = q["tarea"]
+            if t == "temario":
+                if any(m in q["texto"] and q["texto"].count("\n[") >= n for m, n in malas): raise s.Fallo(502, "no")
+                d = [{"tema": "Tema " + q["texto"][4:12], "contenido": "c", "pagina": 1}]
+            elif t == "formato": d = [{"titulo": str(i), "tipo": "problema", "puntos": v, "apartados": 2, "descripcion": "d", "temas": "", "minutos": 90} for i, v in ((1, 25.0), (2, 75.0))]
+            elif t == "ejercicio": d = [{"enunciado": f"E{len(pedidas)}", "solucion": "borrador", "tema": "t", "pagina": 1}]
+            elif t == "comprobar":
+                comprobadas[0] += 1
+                d = [{"valido": comprobadas[0] != 1, "solucion": "buena"}]
+            else: d = [{"enunciado": "a", "solucion": "b", "tema": "t", "puntos": 1.0, "pagina": 1}] * q["cantidad"]
+            return {"datos": d}
+        return f, pedidas
+
+    def hacer(self, p, f, **k): return x.Examen(p, f, s.Fallo, lambda: None, lambda *a: None, lambda: False, **k).hacer()
+
+    def test_simulacro_entero_como_la_pec(self):
+        f, pedidas = self.ia()
+        r = self.hacer(self.encargo(), f)
+        self.assertEqual(sum(q["tarea"] == "temario" for q in pedidas), 7, "Tiene que leer todas las partes, PEC incluida")
+        self.assertEqual([q["puntos"] for q in r["preguntas"]], [2.5, 7.5])
+        self.assertEqual({q["solucion"] for q in r["preguntas"]}, {"buena"})
+        self.assertEqual(sum(q["tarea"] == "ejercicio" for q in pedidas), 3, "El que no se puede resolver se redacta de nuevo")
+        self.assertEqual((r["minutos"], len(r["leido"]), r["aviso"], r["preguntas"][0]["doc"]), (90, 7, "", "T"))
+        # La segunda vez no lee nada: ni lo que manda el iPad ni lo que recuerda el PC.
+        f, pedidas = self.ia()
+        p = self.encargo(estructura=r["estructura"], vistos=r["cubiertos"])
+        for i in p["partes"][:3]: i["temas"] = r["leido"][i["clave"]]
+        r2 = self.hacer(p, f, leer=r["leido"].get)
+        self.assertFalse([q for q in pedidas if q["tarea"] in ("temario", "formato")])
+        self.assertEqual(len(set(r["cubiertos"]) | set(r2["cubiertos"])), 6, "Repite temas cuando aún quedan nuevos")
+
+    def test_si_se_atasca_lee_por_mitades_y_lo_que_no_lee_lo_dice(self):
+        f, _ = self.ia([("tema2", 1)])
+        self.assertEqual((lambda r: (len(r["leido"]), r["aviso"]))(self.hacer(self.encargo(), f)), (7, ""))
+        f, _ = self.ia([("tema2", 0)])
+        r = self.hacer(self.encargo(formato=None), f)
+        self.assertEqual((len(r["leido"]), len(r["preguntas"])), (6, 3))
+        self.assertIn("una parte", r["aviso"])
+
+    def esperar(self, id_):
+        for _ in range(100):
+            d = self.pedir("GET", "/examen/" + id_)[1]
+            if d["estado"] != "en curso": return d
+            time.sleep(0.05)
+        self.fail("No termina")
+
+    def test_el_examen_sobrevive_a_un_reinicio_del_pc(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(s, "ENCARGOS", Path(t) / "a"), mock.patch.object(s, "LEIDO", Path(t) / "b"), mock.patch.object(s, "ia_lista", lambda: True):
+            f, _ = self.ia()
+            with mock.patch.object(s, "preguntar", f):
+                e, d = self.pedir("POST", "/examen", json.dumps(self.encargo()))
+                self.assertEqual(e, 200)
+                self.assertEqual(len(self.esperar(d["trabajo"])["examen"]["preguntas"]), 2)
+                # Terminado y con la memoria borrada, se sigue pudiendo recoger.
+                s.trabajos.clear()
+                self.assertEqual(self.esperar(d["trabajo"])["estado"], "listo")
+                self.assertFalse(list(s.ENCARGOS.glob("*.pendiente.json")))
+                # A medias: al abrir de nuevo sigue solo.
+                s.escribir(s.ENCARGOS / ("a" * 32 + ".pendiente.json"), self.encargo())
+                self.assertEqual(s.retomar(), 1)
+                self.assertEqual(self.esperar("a" * 32)["estado"], "listo")
+            self.assertEqual(self.pedir("GET", "/examen/" + "0" * 32)[0], 404)
+            self.assertEqual(self.pedir("GET", "/examen/..%2Fcodigo")[0], 404)
+            for malo in ({}, {"partes": []}, self.encargo(estructura=[{}]), {"partes": [{"clave": "../x", "practica": False, "hojas": [{"doc": "a", "pagina": "b", "texto": "c"}]}]}):
+                self.assertEqual(self.pedir("POST", "/examen", json.dumps(malo))[0], 400)
+
+    def test_parar_un_examen(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(s, "ENCARGOS", Path(t) / "a"), mock.patch.object(s, "LEIDO", Path(t) / "b"), mock.patch.object(s, "ia_lista", lambda: True):
+            f, pedidas = self.ia()
+            def lenta(*a, **k): time.sleep(0.1); return f(*a, **k)
+            with mock.patch.object(s, "preguntar", lenta):
+                id_ = self.pedir("POST", "/examen", json.dumps(self.encargo()))[1]["trabajo"]
+                time.sleep(0.15); self.pedir("POST", "/cancelar/" + id_, b"{}")
+                self.assertEqual(self.esperar(id_)["estado"], "error")
+            self.assertLess(len(pedidas), 6)
+            self.assertFalse(list(s.ENCARGOS.glob("*.json")))
 
     def test_temario_vacio_es_valido(self):
         self.assertEqual(s.ordenar("temario", '{"lista":[]}'), [])

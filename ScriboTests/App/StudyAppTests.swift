@@ -279,22 +279,43 @@ final class StudyAppTests: XCTestCase {
         XCTAssertGreaterThan((pages.max() ?? 0) - (pages.min() ?? 0), 15, "Las preguntas salen todas de la misma zona: \(pages)")
 
         // Lo ha leído todo: ninguna página se queda sin mirar, y no se vuelve a leer lo que no cambia.
-        let read = try await SubjectReader.shared.read([id])
-        XCTAssertEqual(Set(read.topics.map(\.topic.page)), Set(d.pages.map(\.id)))
-        XCTAssertEqual(read.unread, 0)
+        let topics = library.store.loadOutline(id).parts.values.joined()
+        XCTAssertEqual(Set(topics.map(\.page)), Set(d.pages.map(\.id)))
         let state = await SubjectReader.state([id])
         XCTAssertTrue(state.complete)
         XCTAssertEqual(state.pages, 40)
         XCTAssertEqual(study.exam(e.id)?.covered?.count, 10)
-        let before = library.store.loadOutline(id)
         index[d.pages[39].id].typed += " y algo nuevo"
         try library.store.saveIndex(index, doc: id)
         let changed = await SubjectReader.state([id])
         XCTAssertEqual(changed.total - changed.read, 1, "Un cambio en una página obliga a leer de nuevo más de una parte")
-        Assistant.shared.code = "mal"
-        do { _ = try await SubjectReader.shared.read([id]); XCTFail("Dice que lo ha leído sin haber podido") } catch { XCTAssertEqual(error.localizedDescription, "El código no es correcto.") }
-        XCTAssertEqual(library.store.loadOutline(id), before)
-        try await server()
+
+        // Si la app se cierra a medias, el encargo sigue en el PC y se recoge al volver.
+        study.prepare(e.id, topics: "", count: 3)
+        let sent = await until { self.study.exam(e.id)?.job != nil }
+        XCTAssertTrue(sent)
+        let job = try XCTUnwrap(study.exam(e.id)?.job)
+        let collected = await until { self.study.working[e.id] == nil }
+        XCTAssertTrue(collected)
+        study.change(e.id) { $0.questions = []; $0.job = job }
+        let address = Assistant.shared.address
+        Assistant.shared.address = "127.0.0.1:9"
+        study.resumeExams()
+        await wait(4)
+        XCTAssertEqual(study.exam(e.id)?.job, job, "Sin conexión no se puede perder el encargo")
+        show(NavigationStack { ExamDetail(id: e.id) {} }); await wait(1); shot("examen-en-el-pc")
+        Assistant.shared.address = address
+        let back = await until { self.study.working[e.id] == nil }
+        XCTAssertTrue(back)
+        XCTAssertEqual(study.exam(e.id)?.questions.count, 3, study.failures[e.id] ?? "")
+        XCTAssertNil(study.exam(e.id)?.job)
+        study.change(e.id) { $0.job = String(repeating: "0", count: 32) }
+        study.resumeExams()
+        let gone = await until { self.study.working[e.id] == nil }
+        XCTAssertTrue(gone)
+        XCTAssertNil(study.exam(e.id)?.job)
+        XCTAssertEqual(study.exam(e.id)?.questions.count, 3, "Un encargo perdido no puede borrar las preguntas que había")
+        study.failures[e.id] = nil
         show(NavigationStack { ExamDetail(id: e.id) {} }); await wait(1.5); shot("examen-leido")
 
         Summaries.shared.start([id])
