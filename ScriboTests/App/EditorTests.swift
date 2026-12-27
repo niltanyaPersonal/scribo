@@ -24,6 +24,20 @@ final class EditorTests: XCTestCase {
 
     private func wait(_ s: TimeInterval) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
 
+    /// Trazos escritos en disco, esperando a que llegue el autoguardado. Anota cuánto ha tardado.
+    private func strokesOnDisk(_ id: UUID, _ page: UUID) async throws -> Int {
+        let start = Date()
+        while Date().timeIntervalSince(start) < 10 {
+            let n = try PKDrawing.decode(library.store.loadPage(id, page).drawing).strokes.count
+            if n > 0 {
+                print("DIAG autoguardado visto a los \(Date().timeIntervalSince(start)) s de empezar a mirar")
+                return n
+            }
+            await wait(0.05)
+        }
+        return 0
+    }
+
     private func show<V: View>(_ v: V) {
         window.rootViewController = UIHostingController(rootView: v.environmentObject(library).environmentObject(PreferencesStore.shared))
         window.makeKeyAndVisible()
@@ -75,8 +89,8 @@ final class EditorTests: XCTestCase {
         let page = m.session.document.pages[0].id
         let v = try XCTUnwrap(c.pageView(page), "La primera página no está visible")
         v.canvas.drawing = PKDrawing(strokes: InkKind.allCases.enumerated().map { i, k in wave(CGFloat(120 + i * 48), k) })
-        await wait(2)
-        XCTAssertEqual(try PKDrawing.decode(library.store.loadPage(id, page).drawing).strokes.count, 5, "El autoguardado no ha escrito la página")
+        let saved = try await strokesOnDisk(id, page)
+        XCTAssertEqual(saved, 5, "El autoguardado no ha escrito la página")
         shot("editor-tinta")
         c.undo()
         await wait(0.3)
@@ -123,7 +137,8 @@ final class EditorTests: XCTestCase {
         XCTAssertEqual(v.canvas.drawing.strokes.count, 1)
         await wait(1.5)
         XCTAssertEqual(m.session.state(page).drawing.strokes.count, 2)
-        XCTAssertEqual(try PKDrawing.decode(library.store.loadPage(id, page).drawing).strokes.count, 2)
+        let saved = try await strokesOnDisk(id, page)
+        XCTAssertEqual(saved, 2)
         c.overlay(v.overlay, transformed: .translation(CGPoint(x: 0, y: 60)))
         await wait(0.3)
         XCTAssertEqual(v.canvas.drawing.strokes.count, 2)

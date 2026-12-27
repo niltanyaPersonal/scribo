@@ -35,7 +35,8 @@ final class DocumentSession: ObservableObject {
         self.library = library
         store = library.store
         loader = AssetLoader(doc: document.id, store: library.store)
-        io = DispatchQueue(label: "scribo.io.\(document.id.uuidString)", qos: .utility)
+        // Con prioridad baja, el sistema puede aplazar el guardado cuando el iPad está ocupado.
+        io = DispatchQueue(label: "scribo.io.\(document.id.uuidString)", qos: .userInitiated)
     }
 
     // MARK: Páginas en memoria

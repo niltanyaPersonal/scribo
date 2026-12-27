@@ -124,7 +124,8 @@ extension PKStroke {
     func thickened(_ k: CGFloat) -> PKStroke {
         // Se escala solo la parte visible: si no, afinar un trazo lo haría desaparecer.
         let base = PKStroke.invisibleSize(ink.inkType)
-        func scaled(_ v: CGFloat) -> CGFloat { v <= base ? v : base + max(0.2, (v - base) * k) }
+        let least = base > 0 ? base + 0.2 : 1
+        func scaled(_ v: CGFloat) -> CGFloat { max(min(v, least), base + (v - base) * k) }
         let points = path.map { p in
             PKStrokePoint(location: p.location, timeOffset: p.timeOffset,
                           size: CGSize(width: scaled(p.size.width), height: scaled(p.size.height)),
