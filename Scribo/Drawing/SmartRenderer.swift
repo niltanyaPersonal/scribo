@@ -191,7 +191,7 @@ enum SmartRenderer {
                 ctx.strokeLineSegments(between: [at(xs.lowerBound, l.slope * xs.lowerBound + l.intercept), at(xs.upperBound, l.slope * xs.upperBound + l.intercept)])
                 // La pendiente lleva las unidades de los dos ejes.
                 let unit = [TableContent.unit(s.name), TableContent.unit(header[0])].compactMap { $0 }
-                name += ": y = \(short(l.slope))x \(l.intercept < 0 ? "−" : "+") \(short(abs(l.intercept)))   R² = \(short(l.r2))" + (unit.count == 2 ? "   pendiente en \(unit[0])/\(unit[1])" : "")
+                name += ": y = \(short(l.slope))x \(l.intercept < 0 ? "−" : "+") \(short(abs(l.intercept)))   R² = \(short(l.r2))" + (unit.count == 2 ? "   pendiente en \(unit[0].contains("/") ? "(\(unit[0]))" : unit[0])/\(unit[1])" : "")
             }
             let label = text(name, .systemFont(ofSize: 9.5, weight: .semibold), c), size = label.size()
             ctx.setFillColor(UIColor(white: 1, alpha: 0.85).cgColor); ctx.fill(CGRect(x: r.minX + 5, y: top, width: size.width + 4, height: size.height))

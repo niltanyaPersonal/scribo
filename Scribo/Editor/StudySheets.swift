@@ -17,6 +17,7 @@ struct CoverSheet: View {
         NavigationStack {
             VStack(spacing: 10) {
                 Text(note ?? "Arrastra sobre lo que quieras tapar. Toca una zona para quitarla.").font(.footnote).foregroundStyle(.secondary)
+                if looking { ProgressView() } else { Button("Tapar todos los textos de la lámina", systemImage: "text.viewfinder") { Task { await coverLabels() } }.buttonStyle(.bordered) }
                 GeometryReader { g in
                     let k = min(g.size.width / page.size.width, g.size.height / page.size.height)
                     ZStack(alignment: .topLeading) {
@@ -28,6 +29,7 @@ struct CoverSheet: View {
                     }
                     .frame(width: page.size.width * k, height: page.size.height * k)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(.secondary.opacity(0.4)))
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0).onChanged { v in
                         drag = CGRect(from: v.startLocation * (1 / k), to: v.location * (1 / k)).intersection(CGRect(origin: .zero, size: page.size))
@@ -48,9 +50,6 @@ struct CoverSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
                 ToolbarItemGroup(placement: .primaryAction) {
-                    if looking { ProgressView() } else {
-                        Button("Tapar los textos", systemImage: "text.viewfinder") { Task { await coverLabels() } }.labelStyle(.titleAndIcon)
-                    }
                     Button("Quitar todo", systemImage: "trash") { rects = [] }.disabled(rects.isEmpty)
                     Button("Guardar") { StudyModel.shared.setMasks(rects, doc: session.document.id, page: page.id); dismiss() }
                 }

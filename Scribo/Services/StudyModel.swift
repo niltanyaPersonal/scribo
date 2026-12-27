@@ -220,9 +220,10 @@ extension StudyModel {
             e.questions[i].sheet = page.id
         }
         do {
-            for (p, c) in contents { try library.store.savePage(c, doc: doc.id, page: p) }
+            // Guardar el cuaderno crea sus carpetas: va antes que las páginas.
             try library.store.saveDocument(doc)
-        } catch { library.message = error.localizedDescription; return nil }
+            for (p, c) in contents { try library.store.savePage(c, doc: doc.id, page: p) }
+        } catch { try? library.store.purge(doc.id); library.message = error.localizedDescription; return nil }
         library.adopt(doc)
         e.notebook = doc.id
         e.started = Date()

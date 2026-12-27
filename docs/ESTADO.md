@@ -28,6 +28,20 @@ El simulador no reproduce presión, inclinación, latencia ni rechazo de la palm
 
 **Estudio.** Gráficas de hasta cinco funciones, calculadora, fórmulas LaTeX, bloques de código con colores en once lenguajes, líneas de tiempo y mapas conceptuales. Son objetos: se mueven, escalan y vuelven a editar. Modo diagrama (endereza al dibujar) y «Enderezar diagrama» sobre una selección. Diccionario y traducción de Apple. Grabación de clases.
 
+**Repaso.** Tapar zonas con el lápiz o todos los textos de una lámina, tarjetas a mano o preparadas por la IA, y repetición espaciada (familia SM-2) que se adelanta si hay examen.
+
+**Exámenes.** Fecha, cuadernos y temas; simulacro preparado por la IA en un cuaderno con una página por pregunta y reloj; corrección sobre la foto de cada respuesta, con nota editable y temas que repasar.
+
+**Encontrar.** Preguntar a varios cuadernos (búsqueda local BM25 y respuesta de la IA con páginas citadas), enlaces entre páginas, índice automático insertable y palabras encontradas resaltadas.
+
+**Calendario.** Calendarios del iPad mediante EventKit, suscripción por enlace `.ics`, cuenta atrás de exámenes y entregas.
+
+**Ciencias.** Resolver paso a paso, tablas de datos con gráfica y recta de ajuste, unidades, tabla periódica, masa molar y tabla muda.
+
+**Varias tareas.** Las respuestas de la IA se preparan en el PC y esperan aunque se cierre la ventana o se cambie de app. Se pueden arrastrar imágenes y texto desde otra app.
+
+**Copia diaria en el PC y avisos.** El PC comprueba huella y contenido antes de aceptar la copia y conserva 14 días y 12 meses. Avisos locales de repaso, exámenes y caducidad de la firma.
+
 **IA en el PC (opcional).** Carpeta `Servidor/`: explicar, dar pistas, buscar errores, resumir, preguntar, definir, traducir, corregir, pasar a limpio fórmulas y código, crear cronologías y mapas, y transcribir clases. El resultado nunca sustituye a los apuntes: se revisa y se inserta aparte.
 
 ## Limitaciones
@@ -42,6 +56,9 @@ El simulador no reproduce presión, inclinación, latencia ni rechazo de la palm
 | Agrupar o bloquear tinta | Los trazos no admiten marcas propias. | Se convierten en un grupo, que el borrador no toca hasta desagrupar. |
 | Tinta en el PDF exportado | PencilKit solo la ofrece como imagen. | Se integra a 288 ppp; el texto original sigue siendo vectorial. |
 | Mismo cuaderno en dos ventanas | Dos editores se pisarían. | Dos cuadernos distintos sí, uno al lado del otro. |
+| Resaltar una palabra manuscrita | La posición la da Vision, que lee peor la letra que el buscador. | Lleva a la página y avisa si no puede señalar el sitio. |
+| Copia diaria | iPadOS no deja a la app trabajar cuando quiera. | Se hace al usar Scribo, con el PC encendido y su ventana abierta. No usa datos móviles. |
+| Tarjetas y exámenes en la carpeta de iCloud | La sincronización va por cuadernos. | Entran en las copias completas, en el PC o en ZIP. |
 | PDF con contraseña | No se pide la contraseña. | Importar una copia sin protección. |
 | Copias de más de 4 GB | Límite del ZIP clásico. | Exportar cuadernos por separado. |
 
@@ -50,7 +67,6 @@ El simulador no reproduce presión, inclinación, latencia ni rechazo de la palm
 1. Primera prueba en un iPad real con Apple Pencil.
 2. Ajuste fino con el Apple Pencil: umbrales de formas, avance de la ventana ampliada y tamaño de los tiradores.
 3. Medir memoria y fluidez con un PDF de más de 300 páginas.
-4. Resaltar en la página las palabras encontradas al buscar.
-5. Guías de alineación entre objetos (ahora solo se ajustan los ángulos).
-6. Enlaces internos de los PDF.
-7. Varias páginas seleccionadas a la vez en el gestor.
+4. Guías de alineación entre objetos (ahora solo se ajustan los ángulos).
+5. Enlaces internos de los PDF.
+6. Varias páginas seleccionadas a la vez en el gestor.
