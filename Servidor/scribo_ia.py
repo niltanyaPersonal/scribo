@@ -47,7 +47,7 @@ TAREAS = {
                "en «tipo», por ejemplo problema de cálculo, demostración, caso práctico, teoría corta o test; en «descripcion», de 2 a 5 frases: si parte de un contexto o de unos datos y qué se pide en cada apartado y cuánto vale, sin los datos concretos; en «temas», de 3 a 8 palabras clave de la materia. "
                "En «minutos», la duración total del examen, o 0 si no se dice. No incluyas portadas, normas, competencias, instrucciones de entrega ni cuestionarios que se hacen aparte en internet: solo ejercicios cuyo enunciado aparece en el texto. El texto puede ser un trozo que empieza a mitad de un ejercicio: si ya se te dan los anteriores, sigue su numeración, no los repitas y no conviertas en ejercicios los apartados del último.",
     "ejercicio": PAGINAS + "Prepara en {idioma} un único ejercicio nuevo de examen universitario, para hacer a mano. Sigue el formato que se te da: el mismo tipo, los mismos apartados pidiendo el mismo tipo de cosa, una extensión parecida y la misma dificultad que el fragmento original; no lo hagas trivial. "
-                 "Si el original parte de un contexto, una situación o unos datos, inventa otros distintos, concretos y completos: todo lo necesario para resolverlo tiene que estar escrito. El contenido sale de los apuntes. El enunciado se entiende sin tenerlos delante: no menciones los apuntes ni números de proposición, apartado o página, ni pidas mirar figuras. "
+                 "Si el original parte de un contexto, una situación o unos datos, inventa otros distintos, concretos y completos: todo lo necesario para resolverlo tiene que estar escrito y ser coherente. Si un dato tiene que cumplir una condición, elige primero la solución y calcula el dato a partir de ella. El contenido sale de los apuntes. El enunciado se entiende sin tenerlos delante: no menciones los apuntes ni números de proposición, apartado o página, ni pidas mirar figuras. "
                  "En «contexto», la situación y los datos comunes, sin preguntas. En «lista», los apartados: cada pregunta por separado, sin letra delante, con sus puntos y su solución correcta y breve. En «tema», el tema en pocas palabras; en «pagina», el número del trozo donde se explica. "
                  "Escribe las fórmulas en texto normal con símbolos Unicode, nunca en LaTeX. ",
     "comprobar": "Eres un profesor universitario muy riguroso. Resuelve en {idioma} este ejercicio de examen para preparar la hoja de soluciones. Comprueba cada resultado contra la definición y con un caso pequeño antes de darlo por bueno. "
@@ -90,6 +90,7 @@ FORMATOS = {"tarjetas": _lista({"pregunta": _t, "respuesta": _t, "pagina": {"typ
             "calificar": {"type": "object", "properties": {"nota": _n, "comentario": _t}, "required": ["nota", "comentario"]}}
 # Pensar antes de contestar tarda más y solo compensa donde hay cálculos.
 PIENSA = {"revisar", "resolver", "examen", "calificar", "comprobar"}
+DUDA = re.compile(r"\b(?:relea(?:mos|yendo)|reinterpret(?:amos|emos|ando)|revisi[oó]n del enunciado|enunciado original|quiz[aá]s? el enunciado|error en el enunciado|el enunciado (?:es|parece) (?:incorrecto|err[oó]neo|contradictorio)|ajustemos el)\b", re.I)
 TILDES = str.maketrans("aeiouAEIOU", "áéíóúÁÉÍÓÚ")
 SUPER = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 SIMBOLOS = {"\\rightarrow": "→", "\\implies": "⇒", "\\div": "÷", "\\alpha": "α", "\\beta": "β", "\\theta": "θ", "\\lambda": "λ", "\\Delta": "Δ", "\\cdot": "·", "\\times": "×", "\\leq": "≤", "\\geq": "≥", "\\neq": "≠", "\\pm": "±", "\\pi": "π", "\\infty": "∞", "\\int": "∫", "\\sum": "∑", "\\to": "→", "\\approx": "≈", "\\Rightarrow": "⇒",
@@ -180,6 +181,8 @@ def ordenar(tarea, t, valor=0):
     if tarea == "ejercicio":
         partes = [x for x in d.get("lista") or [] if isinstance(x, dict) and all(isinstance(x.get(k), str) and x[k].strip() for k in ("pregunta", "solucion"))]
         if not partes: raise Fallo(502, "La IA no ha terminado el ejercicio.")
+        # Si se corrige a sí misma mientras lo resuelve, el enunciado está mal: mejor pedir otro que corregirlo.
+        if any(DUDA.search(x["solucion"]) for x in partes): raise Fallo(502, "La IA ha preparado un ejercicio con un error. Prueba otra vez.")
         pesos = [x["puntos"] if isinstance(x.get("puntos"), (int, float)) and x["puntos"] > 0 else 0 for x in partes]
         if not all(pesos): pesos = [1] * len(partes)
         letra = lambda i: "" if len(partes) == 1 else f"{'abcdefghijklmnopqrst'[i]}) "

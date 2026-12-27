@@ -241,9 +241,11 @@ extension StudyModel {
             let material = subject.material(plan[n], limit: 9_000), sample = await Self.example(original, like: about, limit: 2_600) + subject.asked(about: plan[n])
             let format = "Tipo: \(p.type). Apartados: \(p.parts == 0 ? "ninguno" : "\(p.parts)"). Vale \(Expression.format(points[n])) puntos sobre 10" + (p.points > 0 ? "; en el original, \(Expression.format(p.points)): conserva la proporción entre apartados" : "") + ".\n\(p.description)"
             let ask = subject.request(plan[n], done: q)
-            var made: ExamQuestion?, last: Error?
+            var made: ExamQuestion?, doubtful: ExamQuestion?
             // Se redacta y después se resuelve a ciegas: así la solución no arrastra los errores de quien lo inventó.
-            for attempt in 0..<2 where made == nil {
+            // Si no se puede resolver, o la IA se atasca al hacerlo, lo normal es que el enunciado esté mal: se redacta otro.
+            for attempt in 0..<3 where made == nil {
+                if attempt > 0 { working[id] = "Rehaciendo el ejercicio \(n + 1) de \(layout.count)…" }
                 do {
                     let a = try await Assistant.shared.ask(.ejercicio, text: Self.prompt(material, limit: 9_000), question: ask, language: language, model: sample, format: format, parts: p.parts, value: points[n])
                     guard let x = a.datos?.first, let t = x.enunciado, let r = x.solucion else { continue }
@@ -251,18 +253,20 @@ extension StudyModel {
                     working[id] = "Comprobando la solución del ejercicio \(n + 1) de \(layout.count)…"
                     do {
                         let c = try await Assistant.shared.ask(.comprobar, text: "Ejercicio:\n" + t, language: language).datos?.first
-                        if c?.valido == false, attempt == 0 { working[id] = "Rehaciendo el ejercicio \(n + 1) de \(layout.count)…"; continue }
-                        if let good = c?.solucion, c?.valido != false { new.solution = good } else { new.unchecked = true }
-                    } catch is CancellationError { throw CancellationError() } catch { new.unchecked = true }
-                    made = new
-                } catch is CancellationError { throw CancellationError() } catch { last = error }
+                        if c?.valido != false, let good = c?.solucion { new.solution = good; made = new }
+                    } catch is CancellationError { throw CancellationError() } catch {
+                        new.unchecked = true
+                        doubtful = new
+                        throw error
+                    }
+                } catch is CancellationError { throw CancellationError() } catch {
+                    // Si el PC no contesta, no es culpa del ejercicio: se para y se dice.
+                    _ = try await Assistant.shared.check()
+                }
             }
-            if let made { q.append(made) } else {
-                missing.append("\(n + 1)")
-                // Si falla el primero, lo normal es que el PC no esté disponible.
-                if q.isEmpty { throw last ?? Assistant.Failure(errorDescription: "La IA no ha preparado ninguna pregunta. Prueba otra vez.") }
-            }
+            if let q1 = made ?? doubtful { q.append(q1) } else { missing.append("\(n + 1)") }
         }
+        guard !q.isEmpty else { throw Assistant.Failure(errorDescription: "La IA no ha preparado ninguna pregunta. Prueba otra vez.") }
         change(id) { $0.renew(q); $0.cover(plan.joined()) }
         if !missing.isEmpty { failures[id] = "No se ha podido redactar el ejercicio \(missing.joined(separator: ", ")) del original. El resto está listo; puedes preparar otro simulacro." }
     }

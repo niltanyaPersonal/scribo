@@ -157,6 +157,12 @@ class Pruebas(unittest.TestCase):
         self.assertFalse(s.ordenar("comprobar", '{"valido":false,"solucion":"x"}')[0]["valido"])
         self.assertRaises(s.Fallo, s.ordenar, "ejercicio", '{"contexto":"x","lista":[]}')
 
+    def test_ejercicio_que_duda_de_su_enunciado_se_descarta(self):
+        d = lambda t: json.dumps({"contexto": "x", "lista": [{"pregunta": "¿n?", "puntos": 1, "solucion": t}], "tema": "t", "pagina": 1})
+        self.assertRaises(s.Fallo, s.ordenar, "ejercicio", d("Revisión del enunciado: si el total es 156, no existe n."))
+        self.assertRaises(s.Fallo, s.ordenar, "ejercicio", d("No sale. Releamos el contexto."))
+        self.assertTrue(s.ordenar("ejercicio", d("No existe ningún n entero, luego la ecuación no tiene solución."))[0]["solucion"])
+
     def test_temario_vacio_es_valido(self):
         self.assertEqual(s.ordenar("temario", '{"lista":[]}'), [])
         self.assertEqual(s.ordenar("temario", '{"lista":[{"tema":"a","contenido":"b","pagina":3},{"tema":"x"}]}'), [{"tema": "a", "contenido": "b", "pagina": 3}])
