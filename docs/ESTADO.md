@@ -2,16 +2,17 @@
 
 ## Verificación
 
-| Comprobación | Resultado |
+| Comprobación (versión `fabcd97`, 27-12-2026) | Resultado |
 |---|---|
-| Núcleo (`Core/`) compilado con Swift 6.4.4 para WebAssembly | Compila |
-| Pruebas del núcleo | 32 superadas; 1 omitida porque ese entorno no copia carpetas |
-| Análisis sintáctico de todo el código | Sin errores |
-| **Compilación de la app con el SDK de iPadOS** | **Pendiente: necesita macOS** |
-| **Pruebas de PencilKit, PDF y autoguardado** (`InkTests`) | **Escritas, sin ejecutar** |
+| Compilación para iPad con Xcode 27.1 | Correcta |
+| 49 pruebas de núcleo, tinta, PDF, guardado y editor, en simulador de iPad | Superadas |
+| Prueba de uso real en simulador: crear, escribir con cinco tintas, cierre forzado y reabrir | Superada |
+| Retraso del autoguardado en el simulador | Algo más de 1 s tras el primer cambio |
 | **Uso en un iPad con Apple Pencil** | **Pendiente** |
 
-Hasta completar las tres últimas, «implementado» significa que el código está escrito, no que se haya visto funcionar. Es normal que la primera compilación pida correcciones.
+En la versión anterior, dos pruebas no encontraron la página guardada a los 2 s. Se subió la prioridad del guardado y la prueba pasó a esperar hasta 10 s; la causa más probable es la baja prioridad con la máquina cargada, pero no se ha demostrado.
+
+El simulador no reproduce presión, inclinación, latencia ni rechazo de la palma. Lo que no aparece en la tabla está escrito, pero no comprobado.
 
 ## Implementado
 
@@ -42,7 +43,7 @@ Hasta completar las tres últimas, «implementado» significa que el código est
 
 ## Pendiente
 
-1. Primera compilación en macOS, ejecutar `InkTests` y corregir lo que aparezca.
+1. Primera prueba en un iPad real con Apple Pencil.
 2. Ajuste fino con el Apple Pencil: umbrales de formas, avance de la ventana ampliada y tamaño de los tiradores.
 3. Medir memoria y fluidez con un PDF de más de 300 páginas.
 4. Resaltar en la página las palabras encontradas al buscar.
